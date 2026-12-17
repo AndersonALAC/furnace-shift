@@ -2,7 +2,7 @@
 
 《深岩银河》Steam Windows 版的太空钻台酒吧小游戏。瞄准吧台的计分板按 **E** 就能开始 99 场连战。酒杯、手牌、取币机和计分板都在原有场景中，局外照常点酒。
 
-[下载 0.12.0 整合包](release/FurnaceShift-Release-v0.12.0.zip) · [主题制作指南](tools/theme/README.md) · [最小模板](tools/theme/Starter) · [完整接口示例](tools/theme/theme-pack.example.json)
+[下载 0.12.1 整合包](release/FurnaceShift-Release-v0.12.1.zip) · [主题制作指南](tools/theme/README.md) · [最小模板](tools/theme/Starter) · [完整接口示例](tools/theme/theme-pack.example.json)
 
 > [!IMPORTANT]
 > 公开代码和整合包只提供通用主题接口与模组自制资源。请自行准备有权使用的图片和声音。第三方主题素材仅供个人在本机非商业使用，请勿随模组分发。模组不会读取其他游戏或从网络获取素材。
@@ -13,7 +13,7 @@
 
 先关闭游戏，安装 UE4SS.Lite、UE4SSL.JavaScript 和 UE4SSL.JavaScript.Framework（ReactorUMG）。解压整合包后选择一种安装方式。
 
-- **MintCat** 支持 UE4SSL JavaScript 的版本中，选择「添加 Mod → Local」，打开内层的 `Furnace Shift v0.12.0.zip`，启用并重新集成。
+- **MintCat** 支持 UE4SSL JavaScript 的版本中，选择「添加 Mod → Local」，打开内层的 `Furnace Shift v0.12.1.zip`，启用并重新集成。
 - **手动安装** 将 `FurnaceShift-Win64.zip` 解压到 `Deep Rock Galactic\FSD`，合并 `Content` 与 `Binaries`。检查 `Content\Paks\FurnaceShift_P.pak` 和 `Binaries\Win64\ue4ss\Mods\FurnaceShift\js\main.js` 都在。
 
 基础包使用原版酒保，可直接游玩。使用会改变游戏信用点的兑换功能前，建议先备份游戏存档。
@@ -53,6 +53,8 @@
 ```
 
 重新启动游戏，在局外通过取币机的「换酒保」选择主题。启用常驻主题后，进入酒吧或舞池有机会听到招呼。带字幕的台词在近处使用游戏原生头顶对话框，远处转为通讯框。进入配装页时语音继续播放，结束后字幕自动收起。
+
+如果主题带有音乐，酒局音乐开始播放时会暂停钻台的日常或节日背景乐，离开酒吧和舞池后恢复。点唱机尚未加载时，音乐先在吧台播放，点唱机就绪后接着播。直播模式下保留原版音乐设置。
 
 [主题制作指南](tools/theme/README.md) 包含画布尺寸、动作时机、语音事件、字幕、口型、音乐分层、卡面、计分音效、导入故障排查和回滚说明。完整键名参见 [ShowSlots.mjs](tools/theme/ShowSlots.mjs)。个人素材与导出文件请留在仓库外。
 

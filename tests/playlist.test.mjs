@@ -130,3 +130,43 @@ test("when another mod inserts songs, a stale added index cannot stop a real, un
   assert.ok(!calls.includes("StopJukebox"));
   assert.equal(box.MusicList[39], "Stock38");
 });
+
+test("a late holiday list can replace the stock list without losing tracks or duplicating entries", () => {
+  const { box, run, list, original } = station();
+  box.MusicList = null;
+  run();
+  box.MusicList = original.slice();
+  run(1000);
+  assert.deepEqual(box.MusicList, original.concat(tracks.map((s) => s.id)));
+  const holiday = ["Winter", "Carols", "NewYear"];
+  box.MusicList = holiday.slice();
+  run(2000);
+  run(3000);
+  assert.deepEqual(box.MusicList, holiday.concat(tracks.map((s) => s.id)));
+  list.clear();
+  assert.deepEqual(box.MusicList, holiday);
+});
+
+test("a transient failure while adding a track does not disable the playlist for the rest of the rig", () => {
+  const { box, r, original, api } = station();
+  let ready = false;
+  const list = regularPlaylist(
+    r,
+    {
+      ...api,
+      asset(path) {
+        if (!ready) throw Error("not resident yet");
+        return api.asset(path);
+      },
+    },
+    tracks,
+  );
+  const run = (now = 0) => tracks.forEach((_, i) => list.update(now + i * 50, true));
+  run();
+  assert.deepEqual(box.MusicList, original);
+  ready = true;
+  run(1000);
+  assert.deepEqual(box.MusicList, original);
+  run(15100);
+  assert.deepEqual(box.MusicList, original.concat(tracks.map((s) => s.id)));
+});

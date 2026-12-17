@@ -65,7 +65,7 @@ function rig(
       case "GetFSDGameUserSettings":
         return options;
       case "GetActorOfClass":
-        return noBox ? null : box;
+        return options.noBox ? null : box;
       case "GetPlayState":
         return o.state;
       case "IsPlaying":
@@ -125,7 +125,8 @@ function rig(
     log: (x) => logs.push(x),
     call,
     asset: (key) => {
-      if (missing && key.includes(missing)) throw Error("missing " + key);
+      const unavailable = typeof missing === "function" ? missing() : missing;
+      if (unavailable && key.includes(unavailable)) throw Error("missing " + key);
       if (!pool.has(key)) pool.set(key, object(key.split("/").pop()));
       return pool.get(key);
     },
@@ -139,6 +140,7 @@ function rig(
       else globalThis[k] = v;
   });
   const sound = barAudio({ pc: object("PC"), lib: object("Gameplay") }, guest, api, media);
+  options.noBox = noBox;
   const game = { you: 0, bot: 0 },
     meta = { booking: false };
   const update = (time, sample = {}) => {
@@ -262,10 +264,11 @@ test("lobby and battle lists do not repeat until exhausted, short visits remain 
   a.update(1799);
   assert.equal(a.root.Sound, a.prior);
   a.update(1801);
-  assert.match(a.root.Sound.GetName(), /^FSM/);
+  assert.equal(a.root.Sound.GetName(), "SC_ShiftMix");
+  assert.match(a.root.waves.FSWave1.GetName(), /^FSM/);
   a.meta.booking = false;
   a.update(2200);
-  const first = () => (a.root.Sound.GetName() === "SC_ShiftMix" ? a.root.waves.FSWave1 : a.root.Sound);
+  const first = () => a.root.waves.FSWave1;
   const played = new Set([first()]);
   for (let i = 1; i < 9; i++) {
     a.root.state = 1;
@@ -375,13 +378,8 @@ test("streamer mode still allows voices, no audio on muted channels and no takeo
   assert.equal(a.root.VolumeMultiplier, 0.62);
   assert.equal(a.box.MusicIndex, 5);
 });
-test("missing music or jukebox leaves gameplay and speech alive, failed playback restores the bed", (t) => {
-  for (const config of [
-    { missing: "SC_ShiftMix" },
-    { noBox: true },
-    { missing: "FSM0" },
-    { busy: true, missing: "FSM0" },
-  ]) {
+test("missing music leaves gameplay and speech alive, failed playback restores the bed", (t) => {
+  for (const config of [{ missing: "SC_ShiftMix" }, { missing: "FSM0" }, { busy: true, missing: "FSM0" }]) {
     const a = rig(t, config);
     a.update(20, a.talk(2));
     a.update(3600);
@@ -391,6 +389,156 @@ test("missing music or jukebox leaves gameplay and speech alive, failed playback
     assert.equal(a.spawned[0].state, 0);
     assert.equal(a.logs.length, 1);
     assert.match(a.logs[0], /点唱机/);
+  }
+});
+test("a delayed audio asset retries without muting the rig or repeatedly logging the failure", (t) => {
+  let missing = "SC_ShiftMix";
+  const a = rig(t, { missing: () => missing });
+  a.update(0);
+  a.update(5000);
+  assert.equal(a.logs.length, 1);
+  assert.equal(a.bed.state, 0);
+  assert.equal(a.root.Sound, a.prior);
+  missing = "";
+  a.update(14999);
+  assert.equal(a.calls("FadeIn").length, 0);
+  a.update(15000);
+  assert.equal(a.calls("FadeIn").length, 1);
+  assert.equal(a.root.Sound.GetName(), "SC_ShiftMix");
+  assert.equal(a.bed.state, 2);
+  a.sound.stop();
+  assert.equal(a.bed.state, 0);
+});
+test("pause the rig's holiday playlist while dueling and only resume what this table paused", (t) => {
+  const a = rig(t);
+  const christmas = a.object("Ambience_Music_Christmas_Cue", {
+    GetFullName: () =>
+      "SoundCue /Game/Audio/Music/SpaceRigMusic/Ambience_Music_Christmas_Cue.Ambience_Music_Christmas_Cue",
+  });
+  a.bed.Sound = christmas;
+  a.update(0);
+  assert.equal(a.bed.state, 2);
+  assert.equal(a.root.state, 0);
+  a.sound.stop();
+  assert.equal(a.bed.Sound, christmas);
+  assert.equal(a.bed.state, 0);
+  a.bed.state = 2;
+  a.update(20);
+  a.sound.stop();
+  assert.equal(a.bed.state, 2);
+  a.bed.state = 0;
+  a.update(40);
+  a.bed.Sound = a.object("Ambience_Music_Christmas_Cue", {
+    GetFullName: () => "SoundCue /Game/OtherMod/Ambience_Music_Christmas_Cue.Ambience_Music_Christmas_Cue",
+  });
+  a.sound.stop();
+  assert.equal(a.bed.state, 2);
+});
+test("a late seasonal switch pauses only the native music bed, preserving another mod's cue", (t) => {
+  const a = rig(t);
+  a.bed.Sound = a.object("Ambience_Music_Christmas_Cue", {
+    GetFullName: () => "SoundCue /Game/OtherMod/Ambience_Music_Christmas_Cue.Ambience_Music_Christmas_Cue",
+  });
+  a.update(0);
+  assert.equal(a.bed.state, 0);
+  a.bed.Sound = a.object("ArcadeGameMusicIdle_Cue");
+  a.update(1800);
+  assert.equal(a.bed.state, 0);
+  a.bed.Sound = a.object("Ambience_Music_New_Season_Cue");
+  a.update(3400);
+  assert.equal(a.bed.state, 2);
+  a.update(3700, null);
+  assert.equal(a.bed.state, 0);
+});
+test("an absent jukebox uses a temporary speaker and hands off at the same musical position", (t) => {
+  const a = rig(t, { noBox: true });
+  a.update(20, a.talk(2));
+  const [speech, local] = a.spawned;
+  assert.equal(speech.state, 0);
+  assert.equal(local.parent, a.guest);
+  assert.equal(local.Sound.GetName(), "SC_ShiftMix");
+  assert.equal(local.state, 0);
+  assert.equal(a.bed.state, 2);
+  assert.equal(a.root.Sound, a.prior);
+  a.game.you = 12;
+  a.update(500);
+  a.update(1300);
+  assert.equal(local.floats.FSGain4, 1);
+  a.options.noBox = false;
+  a.update(1720);
+  assert.ok(local.dead);
+  assert.equal(a.root.Sound.GetName(), "SC_ShiftMix");
+  assert.ok(Math.abs(a.root.offset - 1.7) < 1e-6);
+  assert.equal(a.root.floats.FSGain4, 1);
+  a.sound.stop();
+  assert.equal(a.bed.state, 0);
+  assert.equal(a.root.Sound, a.prior);
+});
+test("a disappearing music component hands the same song to the bar and back mid-round", (t) => {
+  const a = rig(t);
+  a.update(0);
+  const track = a.root.waves.FSWave1;
+  a.box.JukeBox_Random_Cue = null;
+  a.update(3200);
+  const [local] = a.spawned;
+  assert.equal(a.root.Sound, a.prior);
+  assert.equal(local.waves.FSWave1, track);
+  assert.ok(Math.abs(local.offset - 3.2) < 1e-6);
+  assert.equal(a.bed.state, 2);
+  a.box.JukeBox_Random_Cue = a.root;
+  a.update(5000);
+  assert.equal(a.root.waves.FSWave1, track);
+  assert.ok(Math.abs(a.root.offset - 5) < 1e-6);
+  assert.ok(local.dead);
+  a.sound.stop();
+  assert.equal(a.bed.state, 0);
+});
+test("a missing music component cannot hijack a holiday prop or interrupt a late paid song", (t) => {
+  const a = rig(t);
+  a.box.JukeBox_Random_Cue = null;
+  a.box.RootComponent = a.object("Holiday");
+  a.update(0);
+  assert.equal(a.calls("GetComponentByClass").length, 0);
+  assert.equal(a.spawned[0].parent, a.box.RootComponent);
+  a.box.JukeBox_Random_Cue = a.root;
+  a.root.state = 0;
+  a.update(2000);
+  a.update(6000);
+  assert.equal(a.bed.state, 0);
+  assert.ok(a.spawned[0].dead);
+  assert.equal(a.root.state, 0);
+  assert.equal(a.root.Sound, a.prior);
+  assert.equal(a.root.VolumeMultiplier, 0.83);
+  assert.equal(a.calls("FadeIn").length, 1);
+});
+
+test("single tracks keep the silent-safe mix cue across fallback, return and pause", (t) => {
+  for (const [index, expected] of [
+    [6, "FSM0024"],
+    [7, "FSM0027"],
+    [8, "FSM0029"],
+  ]) {
+    const a = rig(t, { noBox: true, random: () => (index + 0.5) / 9 });
+    a.update(0);
+    const temp = a.spawned[0];
+    assert.equal(temp.Sound.GetName(), "SC_ShiftMix");
+    assert.equal(temp.waves.FSWave1.GetName(), expected);
+    assert.equal(temp.waves.FSWave2, null);
+    assert.equal(temp.waves.FSWave4, null);
+    a.options.noBox = false;
+    a.game.you = 16;
+    a.update(2200);
+    assert.ok(temp.dead);
+    assert.equal(a.root.Sound.GetName(), "SC_ShiftMix");
+    assert.equal(a.root.waves.FSWave1.GetName(), expected);
+    assert.equal(a.root.floats.FSGain1, 1);
+    assert.equal(a.root.offset, 2.2);
+    a.meta.paused = true;
+    a.update(3100, null);
+    a.meta.paused = false;
+    a.update(5000);
+    assert.ok(Math.abs(a.root.offset - 3.1) < 1e-6);
+    assert.equal(a.root.waves.FSWave1.GetName(), expected);
   }
 });
 test("a fast purchase waits for the playing TALK even beyond its file length, without stopping it or taking the jukebox", (t) => {
@@ -466,7 +614,10 @@ test("070 through 100 share a slot; match musical position into and out of the s
   a.update(9950);
   assert.ok(a.root.VolumeMultiplier < 0.2);
   a.update(10000);
-  assert.equal(a.root.Sound.GetName(), "FSM0019");
+  assert.equal(a.root.Sound.GetName(), "SC_ShiftMix");
+  assert.equal(a.root.waves.FSWave1.GetName(), "FSM0019");
+  assert.equal(a.root.waves.FSWave2, null);
+  assert.equal(a.root.floats.FSGain1, 1);
   assert.ok(Math.abs(a.root.offset - 7.5) < 0.0001);
   assert.equal(a.root.waves.FSWave4, null);
   a.meta.paused = true;

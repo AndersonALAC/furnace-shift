@@ -8,7 +8,8 @@ export function regularPlaylist(r, api, tracks) {
   const wave = (track) => asset("/Game/FurnaceSound/" + track.id, "SoundWave");
   let box = null,
     checkAt = 0,
-    failed = false,
+    retryAt = 0,
+    listSize = 0,
     checking = false,
     index = 0;
   const added = new Map();
@@ -32,6 +33,7 @@ export function regularPlaylist(r, api, tracks) {
   function clear() {
     index = 0;
     checkAt = 0;
+    listSize = 0;
     checking = false;
     if (!valid(box) || !valid(r.actor) || !added.size) {
       box = null;
@@ -64,10 +66,11 @@ export function regularPlaylist(r, api, tracks) {
     if (!added.size) box = null;
   }
   function update(now, enabled) {
-    if (!enabled || failed) {
+    if (!enabled) {
       if (box) clear();
       return;
     }
+    if (now < retryAt) return;
     if (!r.actor || !r.lib || !r.pawn || !valid(r.actor)) return;
     try {
       if (now >= checkAt) {
@@ -81,11 +84,30 @@ export function regularPlaylist(r, api, tracks) {
         }
         const cls = find(jukeboxClass);
         const current = valid(cls) && call(r.lib, "GetActorOfClass", r.pc, cls);
-        if (!valid(current)) return;
+        if (!valid(current)) {
+          checking = false;
+          if (box) clear();
+          checkAt = now + 900;
+          return;
+        }
         if (!valid(box) || current.GetName() !== box.GetName()) {
           if (box) clear();
           box = current;
           checking = true;
+        }
+        // A seasonal playlist may arrive after BeginPlay and replace the
+        // list on the same actor. The blueprint uses AddUnique, so replaying
+        // our additions preserves pre-existing and newly added stock tracks.
+        const count = prop(box, "MusicList")?.length;
+        if (!Number.isInteger(count)) {
+          checking = false;
+          index = 0;
+          listSize = 0;
+          return;
+        }
+        if (!checking && (!listSize || count !== listSize)) {
+          checking = true;
+          index = 0;
         }
       }
       // Load at most one wave per frame. Only the soft paths remain in the
@@ -94,11 +116,12 @@ export function regularPlaylist(r, api, tracks) {
       edit(tracks[index++], true);
       if (index === tracks.length) {
         checking = false;
+        listSize = prop(box, "MusicList")?.length || 0;
         log("点唱机日常歌单 +" + added.size + " 首");
       }
     } catch (e) {
-      failed = true;
       clear();
+      retryAt = now + 15000;
       log("点唱机未扩充日常歌单 " + e);
     }
   }

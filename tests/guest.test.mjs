@@ -576,6 +576,42 @@ test("an active full theme persists through walking away, turning and pausing, w
   stage.remove();
 });
 
+test("a late seasonal mesh and attachments never cancel a resident theme", (t) => {
+  const { stage, r, mesh, part, eye, logs } = engine(
+    t,
+    data({ performance: 1, lighting: "rose" }),
+    { theme: custom, muted: true },
+    { ...testShow(), stand: true },
+  );
+  const s = initial(120);
+  r.bar.BartenderMesh = null;
+  stage.update(s, eye, 0);
+  assert.ok(stage.permanent && part.show);
+  r.bar.BartenderMesh = mesh;
+  stage.update(s, eye, 1600);
+  assert.equal(mesh.show, false);
+  const scarf = { show: true },
+    disabled = { show: false };
+  mesh.children.push(scarf, disabled);
+  mesh.show = true;
+  stage.update(s, eye, 3200);
+  assert.ok(!mesh.show && !scarf.show && !disabled.show);
+  const replacement = { show: true };
+  r.bar.BartenderMesh = replacement;
+  stage.update(s, eye, 4800);
+  assert.ok(!replacement.show && part.show && stage.permanent);
+  assert.ok(!logs.some((s) => s.includes("回退")));
+  stage.remove();
+  assert.ok(replacement.show && mesh.show && scarf.show && !disabled.show);
+});
+
+test("an old performance index explains why music and the resident profile are unavailable", (t) => {
+  const { stage, logs } = engine(t, data({ performance: 1 }), { theme: custom }, { version: 1 });
+  assert.ok(logs.some((text) => /show\.json 版本 1.*版本 2.*迁移/.test(text)));
+  assert.ok(!stage.permanent);
+  stage.remove();
+});
+
 test("lite themes also hold non-idle gestures and loop their result, even with conflicting legacy end tags", () => {
   const local = parse(
     data({

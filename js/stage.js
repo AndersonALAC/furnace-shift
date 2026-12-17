@@ -21,7 +21,8 @@ export function makeStage(r, part, api) {
   const local = parseTheme(read(root + "Theme/theme.json"));
   const label = local?.name || "Guest";
   const path = local ? root + "Theme/" + local.set + "/" : "";
-  const show = local?.performance ? parseShow(read(path + "show.json")) : null;
+  const rawShow = local?.performance ? read(path + "show.json") : null;
+  const show = rawShow && parseShow(rawShow);
   const full = show && performer(show);
   const duel = show && privateSet(read(path + "duel.json"));
   if (duel) log("酒单主题 49 张卡面 / " + duel.size + " 段音效");
@@ -32,7 +33,17 @@ export function makeStage(r, part, api) {
     : null;
   if (subtitles) log("本机主题无线电字幕 " + subtitles.size + "/" + show.voices.length);
   const service = show?.stand ? barService(r, api) : null;
-  if (local?.performance && !full) log("完整版索引缺失或无效，沿用精简动作");
+  if (local?.performance && !full) {
+    let version;
+    try {
+      if (rawShow?.length <= 4000000) version = JSON.parse(rawShow)?.version;
+    } catch {}
+    const reason =
+      Number.isInteger(version) && version !== 2
+        ? "show.json 版本 " + version + " 不兼容，当前需要版本 2"
+        : "完整版索引缺失或无效";
+    log(reason + "，沿用精简动作。请用主题工具迁移或重新导入以恢复驻场与音乐");
+  }
   r.meta.fullShow = !!full;
   let audio = null,
     width = 600;
@@ -107,7 +118,8 @@ export function makeStage(r, part, api) {
           log("主题灯光切换失败 " + e);
         }
   }
-  let hidden = [];
+  let hidden = [],
+    checkMeshAt = 0;
   function stop(remember, finishSpeech = false) {
     if (!finishSpeech) radio?.reset();
     try {
@@ -138,20 +150,26 @@ export function makeStage(r, part, api) {
           call(c, "SetVisibility", true, false);
         } catch {}
     hidden = [];
+    checkMeshAt = 0;
     current = null;
     rotation = null;
     actor.reset();
     full?.reset();
   }
-  function conceal() {
+  function conceal(now) {
+    if (now < checkMeshAt) return;
+    checkMeshAt = now + 1500;
     const mesh = prop(r.bar, "BartenderMesh");
-    if (!valid(mesh)) throw Error("找不到酒保组件");
+    // Rig events can attach props late or replace the mesh while we are
+    // serving. The theme, order hooks and soundtrack can run in the meantime.
+    if (!valid(mesh)) return;
+    hidden = hidden.filter(valid);
     // Change only the parts which were visible. Children with their own
     // disabled flag, including seasonal attachments, must stay disabled.
     function visit(c, depth) {
       if (!valid(c) || depth > 8 || hidden.length > 96) return;
       if (call(c, "IsVisible") === true) {
-        hidden.push(c);
+        if (!hidden.includes(c)) hidden.push(c);
         call(c, "SetVisibility", false, false);
       }
       const count = call(c, "GetNumChildrenComponents");
@@ -276,7 +294,6 @@ export function makeStage(r, part, api) {
     standing = idle;
     rotation = null;
     if (!visible) {
-      conceal();
       visible = true;
       call(part, "SetVisibility", true, false);
     }
@@ -389,6 +406,7 @@ export function makeStage(r, part, api) {
           call(overlay, "SetVisibility", valid(tex) ? 0 : 1);
           layerKey = layer;
         }
+        conceal(now);
         arrange(idle, performing);
         if (!persistent) lighting(r.meta.theme === custom && !!local?.rose);
         const rot = facePlayer(r.pos, eye);

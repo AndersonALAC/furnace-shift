@@ -73,7 +73,13 @@ export function barAudio(r, part, api, show) {
     }
   };
   const name = (o) => (valid(o) ? safe(() => o.GetName()) : "");
-  const same = (a, b) => a === b || (valid(a) && valid(b) && !!name(a) && name(a) === name(b));
+  const identity = (o) => safe(() => o.GetFullName()) || name(o);
+  const same = (a, b) => {
+    if (a === b) return true;
+    if (!valid(a) || !valid(b)) return false;
+    const path = identity(a);
+    return !!path && path === identity(b);
+  };
   const playing = (o) => valid(o) && call(o, "IsPlaying") === true;
   const paused = (o) => valid(o) && call(o, "GetPlayState") === 2;
   const pause = (o, v) => {
@@ -116,7 +122,8 @@ export function barAudio(r, part, api, show) {
     muted = false,
     frozen = false,
     disabled = false,
-    blocked = false;
+    retryAt = 0,
+    failures = 0;
   let settings = null,
     streamer = true,
     checkAt = 0,
@@ -204,14 +211,36 @@ export function barAudio(r, part, api, show) {
     if (valid(widget)) safe(() => call(widget, "SetIsPlaying", on));
     safe(() => call(a.box, "ToggleSpeakerRocking", on));
   }
-  function open() {
+  // Seasonal events change the cue on the rig's own AMB_Music component.
+  // Ignore game machines, other mods' ambience and songs paused by the player.
+  function pauseRigMusic(a, now) {
+    if (now < a.bedCheck || !playing(a.output)) return;
+    a.bedCheck = now + 1500;
+    if (!valid(a.ambient)) {
+      a.ambient = safe(() => FindAllOf("AmbientSound").find((o) => name(o) === "AMB_Music"));
+    }
+    const c = prop(a.ambient, "AudioComponent") || prop(a.ambient, "RootComponent");
+    if (!valid(c)) return;
+    const cue = prop(c, "Sound");
+    const path = safe(() => cue.GetFullName());
+    // Prefer the native asset folder. Builds without full names can still
+    // identify the ordinary and seasonal Ambience_Music family.
+    const rigTrack = path
+      ? path.includes(" /Game/Audio/Music/SpaceRigMusic/")
+      : /^Ambience_Music(?:_[A-Za-z0-9-]+)*_Cue$/.test(name(cue));
+    if (!rigTrack || !playing(c) || paused(c)) return;
+    pause(c, true);
+    a.bed = c;
+    a.previousBed = cue;
+  }
+  function speaker() {
     const cls = find(jukeboxClass);
-    const box = valid(cls) && call(r.lib, "GetActorOfClass", r.pc, cls);
-    if (!valid(box)) throw Error("找不到钻台点唱机");
-    const main =
-      prop(box, "JukeBox_Random_Cue") ||
-      call(box, "GetComponentByClass", find("/Script/Engine.AudioComponent"));
-    if (!valid(main)) throw Error("缺少点唱机音频组件");
+    const box = valid(cls) && safe(() => call(r.lib, "GetActorOfClass", r.pc, cls));
+    if (!valid(box)) return {};
+    const main = prop(box, "JukeBox_Random_Cue");
+    return { box, main: valid(main) ? main : null };
+  }
+  function open(now, { box, main } = speaker()) {
     const busy = playing(main) || paused(main);
     const a = (source = {
       box,
@@ -220,7 +249,10 @@ export function barAudio(r, part, api, show) {
       prior: prop(main, "Sound"),
       originalGain: prop(main, "VolumeMultiplier") ?? 1,
       previousIndex: prop(box, "MusicIndex"),
-      footprint: !busy,
+      footprint: !!main && !busy,
+      local: !main,
+      checkSpeakerAt: now + 1500,
+      bedCheck: 0,
       own: null,
       bed: null,
       waiting: false,
@@ -228,12 +260,16 @@ export function barAudio(r, part, api, show) {
     });
     // Do not lose the playback head of a song somebody already paid for.
     // A second component, attached to the same speaker, carries this table.
-    if (busy) {
+    // A streamed-out or decorated box can temporarily lose its music component.
+    // Never borrow a random effect component from a seasonal prop.
+    if (busy || !main) {
+      const root = prop(box, "RootComponent");
+      const anchor = main || (valid(root) ? root : part);
       const aux = call(
         r.lib,
         "SpawnSoundAttached",
-        wave(show.effects[0]),
-        main,
+        wave(show.effects[0] || show.music[0]),
+        anchor,
         "None",
         zero,
         rot,
@@ -246,7 +282,7 @@ export function barAudio(r, part, api, show) {
         null,
         false,
       );
-      if (!valid(aux)) throw Error("已有点播，保留原曲");
+      if (!valid(aux)) throw Error("无法创建本机音乐组件");
       a.output = aux;
       a.aux = true;
       a.originalGain = 1;
@@ -255,15 +291,8 @@ export function barAudio(r, part, api, show) {
       if (valid(mixer)) SetProperty(aux, "SoundClassOverride", mixer);
       const att = prop(main, "AttenuationOverrides");
       if (att && prop(main, "bOverrideAttenuation")) safe(() => call(aux, "AdjustAttenuation", att));
-      a.waiting = !paused(main);
+      a.waiting = busy && !paused(main);
       if (a.waiting) pause(main, true);
-    }
-    const bed = safe(() => FindAllOf("AmbientSound").find((o) => name(o) === "AMB_Music"));
-    const c = prop(bed, "AudioComponent") || prop(bed, "RootComponent");
-    if (name(prop(c, "Sound")) === "Ambience_Music_Cue" && playing(c) && !paused(c)) {
-      a.bed = c;
-      a.previousBed = prop(c, "Sound");
-      pause(c, true);
     }
     return a;
   }
@@ -271,12 +300,10 @@ export function barAudio(r, part, api, show) {
     return valid(a.output) && (!a.own || same(prop(a.output, "Sound"), a.own));
   }
   function clearMix(a) {
-    if (!a.usedMix) return;
     for (const n of layers) {
       safe(() => call(a.output, "SetWaveParameter", "FSWave" + n, null));
       safe(() => call(a.output, "SetFloatParameter", "FSGain" + n, 0));
     }
-    a.usedMix = false;
   }
   function position(a) {
     return Math.max(0, (frozen ? a.pauseTime : time()) - started) + cursor;
@@ -303,7 +330,7 @@ export function barAudio(r, part, api, show) {
         hardware(a, false);
       }
     }
-    if (a.aux && valid(out)) safe(() => call(out, "K2_DestroyComponent", a.box));
+    if (a.aux && valid(out)) safe(() => call(out, "K2_DestroyComponent", a.box || r.actor));
     if (a.waiting && same(prop(a.main, "Sound"), a.prior) && paused(a.main)) pause(a.main, false);
     if (a.bed && same(prop(a.bed, "Sound"), a.previousBed) && paused(a.bed)) pause(a.bed, false);
   }
@@ -324,18 +351,17 @@ export function barAudio(r, part, api, show) {
     a.fast = tier === 3;
     a.switchAt = 0;
     if (a.fast) cursor *= duration(song, true) / duration(song, false);
-    const adaptive = song.length >= 3 && !a.fast;
-    const cue = adaptive ? asset("/Game/FurnaceShift/SC_ShiftMix", "SoundCue") : wave(song[a.fast ? 3 : 0]);
-    const waves = adaptive ? song.slice(0, 3).map(wave) : [];
+    // A raw wave can be culled at the counter before the native speaker
+    // finishes fading in. The mix cue keeps the timeline alive when quiet.
+    a.adaptive = song.length >= 3 && !a.fast;
+    const cue = asset("/Game/FurnaceShift/SC_ShiftMix", "SoundCue");
+    const waves = a.adaptive ? song.slice(0, 3).map(wave) : [wave(song[a.fast ? 3 : 0])];
     if (a.own) call(a.output, "Stop");
-    if (!adaptive) clearMix(a);
     call(a.output, "SetSound", cue);
     a.own = cue;
-    if (adaptive) {
-      a.usedMix = true;
-      for (let i = 0; i < 3; i++) call(a.output, "SetWaveParameter", "FSWave" + layers[i], waves[i]);
-      levels(a, tier, now, true);
-    }
+    for (let i = 0; i < layers.length; i++)
+      call(a.output, "SetWaveParameter", "FSWave" + layers[i], waves[i] ?? null);
+    levels(a, a.adaptive ? tier : 0, now, true);
     a.duck = voice ? dialogueBed : 1;
     a.volumeAt = now;
     a.startAt = now;
@@ -343,8 +369,15 @@ export function barAudio(r, part, api, show) {
     started = time();
     call(a.output, "SetVolumeMultiplier", a.originalGain * musicGain * a.duck);
     call(a.output, "FadeIn", 0.32, 1, cursor, 0);
+    pauseRigMusic(a, now);
     hardware(a, true);
-    log("点唱机 " + song.map((t) => t.name).join(" / ") + " @ " + cursor.toFixed(2) + "s");
+    log(
+      (a.local ? "点唱机暂未就绪，吧台播放 " : "点唱机 ") +
+        song.map((t) => t.name).join(" / ") +
+        " @ " +
+        cursor.toFixed(2) +
+        "s",
+    );
   }
   function music(s, m, now) {
     const next = m.booking ? "bar" : "round";
@@ -359,7 +392,7 @@ export function barAudio(r, part, api, show) {
       if (source) restoreMusic(true);
       return;
     }
-    if (blocked || abandoned) return;
+    if (abandoned) return;
     // Don't start an intro just to cut it off when starting a quick game.
     if (next === "bar" && now - barAt < 1800) return;
     const tier = song ? musicTier(song, s.you, s.cap) : 0;
@@ -369,22 +402,45 @@ export function barAudio(r, part, api, show) {
       song &&
       (source.switchAt ||
         source.fast !== (tier === 3) ||
-        (source.usedMix && (!source.stable || source.tier !== tier)) ||
+        (source.adaptive && (!source.stable || source.tier !== tier)) ||
         source.duck !== (voice ? dialogueBed : 1));
     if (source && song && !changing && now < source.probeAt) return;
+    // Preserve the play head when a streamed actor vanishes. A real song
+    // selected on a live jukebox still takes precedence over the table.
+    const disconnected =
+      source &&
+      (!valid(source.output) ||
+        (source.box && !valid(source.box)) ||
+        (source.main && (!valid(source.main) || !same(source.main, prop(source.box, "JukeBox_Random_Cue")))));
     if (
       source &&
+      !disconnected &&
       (!owned(source) ||
         prop(source.box, "MusicIndex") !== source.previousIndex ||
-        (source.aux && !same(prop(source.main, "Sound"), source.prior)))
+        (source.aux && source.main && !same(prop(source.main, "Sound"), source.prior)))
     ) {
       restoreMusic();
       abandoned = true;
       return;
     }
-    const a = source || open();
+    if (disconnected || (source?.local && now >= source.checkSpeakerAt)) {
+      source.checkSpeakerAt = now + 1500;
+      const nextSpeaker = speaker();
+      if (disconnected || nextSpeaker.main) {
+        restoreMusic(true);
+        if (playing(nextSpeaker.main) || paused(nextSpeaker.main)) {
+          abandoned = true;
+          return;
+        }
+        open(now, nextSpeaker);
+      }
+    }
+    const a = source || open(now);
     const check = now >= a.probeAt;
-    if (check) a.probeAt = now + 200;
+    if (check) {
+      a.probeAt = now + 200;
+      pauseRigMusic(a, now);
+    }
     if (check && a.own && song && now - a.startAt > 650 && !playing(a.output) && !paused(a.output)) {
       // A real song finishing advances the playlist. Never loop a failed
       // load or wrest control back from another jukebox user.
@@ -416,7 +472,7 @@ export function barAudio(r, part, api, show) {
         a.switchAt = 0;
         call(a.output, "SetVolumeMultiplier", a.originalGain * musicGain * a.duck);
       }
-      if (a.usedMix) levels(a, tier, now);
+      if (a.adaptive) levels(a, tier, now);
       const target = voice ? dialogueBed : 1;
       const dt = Math.max(0, now - a.volumeAt);
       a.volumeAt = now;
@@ -457,6 +513,7 @@ export function barAudio(r, part, api, show) {
     restoreMusic(remember);
     frozen = false;
     abandoned = false;
+    retryAt = failures = 0;
     checkAt = lineCheck = 0;
     if (!remember) {
       song = null;
@@ -554,13 +611,15 @@ export function barAudio(r, part, api, show) {
           disabled = true;
           log("语音包不可用 " + e);
         }
-      if (!blocked)
+      if (now >= retryAt)
         try {
           music(s, m, now);
+          if (source?.own) failures = 0;
         } catch (e) {
-          restoreMusic();
-          blocked = true;
-          log("点唱机保留原曲 " + e);
+          restoreMusic(true);
+          if (!failures) log("点唱机暂时不可用，稍后重试 " + e);
+          retryAt = now + Math.min(30000, 5000 * 2 ** Math.min(failures, 3));
+          failures++;
         }
       if (lineClip?.speech && voice && !frozen) {
         const tick = Math.floor(Math.max(0, now - voiceAt) / 80);
