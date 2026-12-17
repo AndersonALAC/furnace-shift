@@ -73,6 +73,6 @@
 
 ## 许可证
 
-除另有说明外，本项目创作的代码、文档、自制美术和构建资源采用 **PolyForm Noncommercial License 1.0.0**（`PolyForm-Noncommercial-1.0.0`），仅允许非商业用途。商业使用需另行取得许可。完整条款见 [LICENSE](LICENSE)。
+除另有说明外，本项目创作的代码、文档、自制美术和构建资源采用 **MIT License**（SPDX：`MIT`），完整条款见 [LICENSE](LICENSE)。
 
 用户自行提供、转换或修改的第三方素材，版权归各自权利人所有，不受本项目许可证授权。
