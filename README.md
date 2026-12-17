@@ -11,10 +11,7 @@
 
 ## 安装
 
-先关闭游戏，安装 UE4SS.Lite、UE4SSL.JavaScript 和 UE4SSL.JavaScript.Framework（ReactorUMG）。解压整合包后选择一种安装方式。
-
-- **MintCat** 支持 UE4SSL JavaScript 的版本中，选择「添加 Mod → Local」，打开内层的 `Furnace Shift v0.12.1.zip`，启用并重新集成。
-- **手动安装** 将 `FurnaceShift-Win64.zip` 解压到 `Deep Rock Galactic\FSD`，合并 `Content` 与 `Binaries`。检查 `Content\Paks\FurnaceShift_P.pak` 和 `Binaries\Win64\ue4ss\Mods\FurnaceShift\js\main.js` 都在。
+先关闭游戏，安装 UE4SS.Lite、UE4SSL.JavaScript 和 UE4SSL.JavaScript.Framework（ReactorUMG）。解压整合包后，在支持 UE4SSL JavaScript 的 MintCat 中选择「添加 Mod → Local」，打开内层的 `Furnace Shift v0.12.1.zip`，启用并重新集成。
 
 基础包使用原版酒保，可直接游玩。使用会改变游戏信用点的兑换功能前，建议先备份游戏存档。
 
@@ -65,14 +62,14 @@
 ## 更新与卸载
 
 - 更新时先备份存档和主题，禁用旧版，再成套替换基础模组的 PAK 与脚本。0.11 通用主题可沿用。旧试验版主题若无法识别，请按指南重新导入，避免多个声音包同时挂载。
-- 卸载前可在取币机结清硬币。MintCat 用户禁用后重新集成。手动安装用户移出 `Content\Paks\FurnaceShift_P.pak` 和 `Binaries\Win64\ue4ss\Mods\FurnaceShift`，保留公共依赖。
+- 卸载前可在取币机结清硬币。卸载基础模组时在 MintCat 中禁用后重新集成，或删除 `Content\Paks\FurnaceShift_P.pak` 和 `Binaries\Win64\ue4ss\Mods\FurnaceShift`，保留公共依赖。
 - 卸载本地主题请移出 `Content\Paks` 下的 `FurnaceThemeLocal_P.pak`、`FurnaceDuelLocal_P.pak` 和 `Saved\Mods\FurnaceShift\Theme`、`Saved\Mods\FurnaceShift\guest.json`。保留 `Saved\SaveGames` 内的游戏存档。
 
 ## 开发和发布
 
 - `js/` 存放 UE4SSL JavaScript 运行时代码，`ue/` 和 `art/` 存放 UE 4.27 原生工程和自制资源，`tests/` 存放自动测试。`local/` 与 `scratch/` 不进入公开仓库和发布包。
 - 在本目录执行 `npm test`。完整导入测试使用 PowerShell 7、FFmpeg 和 Node.js 22.15+ 生成临时素材。[GitHub Actions](.github/workflows/ci.yml) 运行同一批测试，无需安装 UE。
-- 构建需 UE 4.27、Windows C++ 工具链和本地开发环境。非默认引擎目录可设置 `FURNACE_UE_PATH`。执行 `.\tools\package.ps1 -Cook` 后，`release/` 中生成一个整合包，包含 ThemeKit、MintCat 导入包、可选的手动安装包、使用说明和许可证。发布由维护者手动完成。
+- 构建需 UE 4.27、Windows C++ 工具链和本地开发环境。非默认引擎目录可设置 `FURNACE_UE_PATH`。执行 `.\tools\package.ps1 -Cook` 后，`release/` 中生成一个整合包，包含 ThemeKit、MintCat 导入包、使用说明和许可证。发布由维护者手动完成。
 
 ## 许可证
 

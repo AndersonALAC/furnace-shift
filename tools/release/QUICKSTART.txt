@@ -4,12 +4,8 @@
 
 先关闭《深岩银河》。需要 Steam Windows 版、UE4SS.Lite、
 UE4SSL.JavaScript 和 UE4SSL.JavaScript.Framework（ReactorUMG）。
-从下面两种方法中选一种。
-
-1. 在 MintCat 选择“添加 Mod → Local”，打开 Furnace Shift v{{VERSION}}.zip，
-   启用后重新集成。
-2. 手动安装时将 FurnaceShift-Win64.zip 解压到 Deep Rock Galactic\FSD，
-   合并 Content 与 Binaries。
+在 MintCat 选择“添加 Mod → Local”，打开 Furnace Shift v{{VERSION}}.zip，
+启用后重新集成。
 
 吧台操作
 

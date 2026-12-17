@@ -15,13 +15,11 @@ foreach($check in "Hand checked: 6 attached faces, 1 hidden tip","Lighting check
 }
 $pak="$work\FurnaceShift.pak"
 $managed=[ordered]@{'FurnaceShift_P.pak'=$pak}
-$manual=[ordered]@{'Content/Paks/FurnaceShift_P.pak'=$pak}
 foreach($k in 'main','screen','game','balance','controls','session','ledger','guest','stage','show','sound','service','radio','playlist','variants','duel','menu','counter','hud','rig','exchange','shuffle'){
  $file="$base\js\$k.js"
  & node --check $file
  if($LASTEXITCODE){throw "Check $file"}
  $managed["js/$k.js"]=$file
- $manual["Binaries/Win64/ue4ss/Mods/FurnaceShift/js/$k.js"]=$file
 }
 $folder=Join-Path $base 'release'
 $parts=Join-Path $work 'release-parts'
@@ -48,7 +46,6 @@ Move-Item -LiteralPath $stage -Destination $filename -Force
 Get-FileHash -LiteralPath $filename
 }
 Write-FurnaceArchive "$parts\Furnace Shift v$version.zip" $managed
-Write-FurnaceArchive "$parts\FurnaceShift-Win64.zip" $manual
 $kit=[ordered]@{
  'Import-Theme.ps1'="$PSScriptRoot\theme\Import-Theme.ps1"
  'Show.mjs'="$PSScriptRoot\theme\Show.mjs"
@@ -70,7 +67,6 @@ $releaseRoot="FurnaceShift-v$version"
 $bundle=[ordered]@{}
 foreach($e in $kit.GetEnumerator()){$bundle["$releaseRoot/ThemeKit/$($e.Key)"]=$e.Value}
 $bundle["$releaseRoot/Furnace Shift v$version.zip"]="$parts\Furnace Shift v$version.zip"
-$bundle["$releaseRoot/FurnaceShift-Win64.zip"]="$parts\FurnaceShift-Win64.zip"
 $bundle["$releaseRoot/使用说明.txt"]=$guide
 $bundle["$releaseRoot/LICENSE"]="$base\LICENSE"
 Write-FurnaceArchive "$folder\FurnaceShift-Release-v$version.zip" $bundle
