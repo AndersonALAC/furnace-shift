@@ -346,6 +346,7 @@ if($digits.Count -eq $digitNames.Count){
 
 $pak=$null
 $hasDuel=$false
+$hasSound=$false
 if($performance){
  & $node.Source (Join-Path $PSScriptRoot 'Show.mjs') $media $setPath $exe
  if($LASTEXITCODE -or !(Test-Path -LiteralPath (Join-Path $setPath 'show.json') -PathType Leaf)){
@@ -359,7 +360,11 @@ if($performance){
  $duelBackup=Join-Path $setPath 'previous-duel.bak'
  $pending=Join-Path $setPath 'theme.pending'
  $backup=Join-Path $setPath 'previous-pak.bak'
- if(!(Test-Path -LiteralPath $pending -PathType Leaf)){throw 'The complete Theme Pack produced no audio package.'}
+ $hasSound=Test-Path -LiteralPath $pending -PathType Leaf
+ $indexData=Get-Content -LiteralPath (Join-Path $setPath 'show.json') -Raw -Encoding UTF8|ConvertFrom-Json
+ if(!$hasSound -and ($indexData.voices.Count -or $indexData.music.Count -or $indexData.effects.Count)){
+   throw 'Audio is listed but the theme produced no audio package.'
+ }
  $hasDuel=Test-Path -LiteralPath $duelPending -PathType Leaf
 }
 
@@ -370,12 +375,14 @@ $replaced=$false
 $duelReplaced=$false
 try{
  if($performance){
-  if(Test-Path -LiteralPath $pak){
-   $old=Get-Item -LiteralPath $pak
-   if($old.PSIsContainer -or ($old.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Cannot replace a linked sound package.'}
-   [IO.File]::Replace($pending,$pak,$backup)
-  }else{[IO.File]::Move($pending,$pak)}
-  $replaced=$true
+  if($hasSound){
+   if(Test-Path -LiteralPath $pak){
+    $old=Get-Item -LiteralPath $pak
+    if($old.PSIsContainer -or ($old.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Cannot replace a linked sound package.'}
+    [IO.File]::Replace($pending,$pak,$backup)
+   }else{[IO.File]::Move($pending,$pak)}
+   $replaced=$true
+  }
   if($hasDuel){
    if(Test-Path -LiteralPath $duelPack){
     $old=Get-Item -LiteralPath $duelPack
@@ -400,9 +407,9 @@ try{
  throw
 }
 if($performance){
- Write-Host "Local sound package: $pak"
+ if($hasSound){Write-Host "Local sound package: $pak"}
  if($hasDuel){Write-Host "Local duel sound package: $duelPack"}
- if($Output){Write-Host 'Install FurnaceThemeLocal_P.pak and FurnaceDuelLocal_P.pak in FSD\Content\Paks and copy theme.json + the selected set to FSD\Saved\Mods\FurnaceShift\Theme.'}
+ if($Output){Write-Host 'Copy only the sound packages listed above to FSD\Content\Paks and theme.json + its selected set to FSD\Saved\Mods\FurnaceShift\Theme.'}
 }
 Write-Host ("Saved {0} in {1} ({2} card icons)." -f $Name,$index,$theme.icons.Count)
 Write-Output $index

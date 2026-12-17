@@ -13,6 +13,7 @@ function rig(
     noBox = false,
     random = () => 0,
     fastMs,
+    noMusic = false,
   } = {},
 ) {
   const media = show(),
@@ -115,6 +116,7 @@ function rig(
     }
   }
   if (fastMs) media.music.find((t) => t.name === "bgm100").ms = fastMs;
+  if (noMusic) media.music = [];
   const api = {
     random,
     find: (name) => object(name),
@@ -541,4 +543,41 @@ test("independent victory and invite roles reach the far voice channel", (t) => 
   a.service(r.meta, "victory", 73000);
   a.service(r.meta, "invite", 80500);
   assert.equal(r.spawned.length, 12);
+});
+
+test("an arrival uses the independent greeting bank, then lets the order queue run", (t) => {
+  const { sound, meta, spawned, calls } = rig(t);
+  sound.service(meta, "greet", 80);
+  assert.equal(sound.line.clip.name, "greet-0");
+  sound.service(meta, "talk", 150);
+  sound.service(meta, "serve", 160);
+  assert.equal(spawned.length, 1);
+  spawned[0].state = 1;
+  sound.service(meta, "", 610);
+  assert.match(sound.line.clip.name, /^talk-/);
+  spawned[1].state = 1;
+  sound.service(meta, "", 1400);
+  assert.match(sound.line.clip.name, /^(pour|cheers)-/);
+  assert.equal(calls("Stop").length, 0);
+});
+
+test("a greeting reaches native completion across a fast board start even without theme music", (t) => {
+  const { sound, meta, update, spawned, calls, root, prior, talk, logs } = rig(t, { noMusic: true });
+  sound.service(meta, "greet", 80);
+  const greeting = sound.line;
+  sound.stop(true, true);
+  update(900, talk(3));
+  update(2400, talk(3));
+  assert.equal(sound.line, greeting);
+  assert.equal(spawned.length, 1);
+  assert.equal(calls("Stop").length, 0);
+  spawned[0].state = 1;
+  update(3000, talk(3));
+  assert.notEqual(sound.line, greeting);
+  assert.equal(spawned.length, 2);
+  assert.equal(root.Sound, prior);
+  assert.deepEqual(
+    logs.filter((x) => x.includes("点唱机")),
+    [],
+  );
 });

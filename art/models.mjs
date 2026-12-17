@@ -1,6 +1,7 @@
 import {
   padCenters,
   boardCenter,
+  tillBase,
   guestCenter,
   cardCount,
   cardWidth,
@@ -123,6 +124,34 @@ for (const k of [-1, 1]) {
   }
   box(k * 11.55, 3.11, 34, 18.21, 0.95, 44.2, ebony, 0.5);
 }
+start("Till");
+// Enamel coin dispenser on the fourth coaster. A brass credit token,
+// chevrons and the two runners of an open drawer face the player.
+box(0, 0, 1, 30, 14, 1.9, ebony, 0.7);
+box(0, 0.9, 6.8, 29, 10, 11, "35202a", 1.7);
+box(0, 0.8, 12.05, 26, 10.5, 1.5, "996239", 0.6);
+box(0, 0.75, 12.87, 21, 8.1, 0.47, plum, 0.2);
+for (const k of [-1, 1]) {
+  box(k * 13.3, -0.1, 6.5, 1.75, 11.5, 9.6, brass, 0.6);
+  box(k * 13.3, -5.9, 8.6, 1.15, 0.3, 3.5, "!ff9f27", 0.28);
+  box(k * 6.6, -7.5, 2.8, 1.3, 7.9, 2.6, brass, 0.42);
+  disk(k * 13.3, -5.9, 4.2, 0.44, 0.32, ebony, 6);
+}
+box(0, -4.12, 4.85, 14.5, 0.6, 5.35, brass, 0.63);
+box(0, -4.48, 4.85, 13.45, 0.36, 4.5, "080509", 0.44);
+box(0, -7.8, 1.95, 14.4, 7.8, 1, shade, 0.4);
+box(0, -11.4, 2.6, 14.6, 1.2, 1.65, "b97535", 0.36);
+for (let i = 0; i < 3; i++) {
+  const x = i === 2 ? 1 : i === 1 ? 2.4 : -2.3, z = i === 2 ? 3.23 : 2.52;
+  prism([x,-7.45,z], [x,-7.45,z+0.66], 2.25, 2.25, "f5b43e", 8);
+  prism([x,-7.45,z+0.66], [x,-7.45,z+0.74], 1.63, 1.63, "99502a", 8);
+}
+for (const k of [-1, 1]) {
+  disk(k*9.65,-4.12,7,2.5,0.62,"b0752b",8);
+  disk(k*9.65,-4.74,7,1.8,0.19,"442012",8);
+  box(k*9.65,-4.97,7,1.65,0.32,1.65,"!ffbb43",0.16,Math.PI/4);
+  for(const x of [-4.4,0,4.4])box(x+k*0.85,-4.36,9.7,2.58,0.54,0.96,"!3ee8ac",0.13,k*0.61);
+}
 start("Card");
 // A straight, paper-thin portrait rectangle. No metal tabs, captions or lip.
 box(0, 0, 0, cardWidth, 0.28, cardHeight, ebony, 0.14);
@@ -131,9 +160,11 @@ box(0, -0.17, 0, cardWidth - 0.17, 0.055, cardHeight - 0.17, "120b10", 0.085);
 const yaw = (24 * Math.PI) / 180;
 export const fixture = {
   Board: [boardCenter[0] + 3.68 * Math.sin(yaw), boardCenter[1] + 3.68 * Math.cos(yaw), 0],
+  Till: tillBase,
 };
 export const screens = {
   Guest: [...guestCenter, 30, 30],
+  Shout: [guestCenter[0], guestCenter[1], 96, 16, 5],
   Score: [...boardCenter, 41, 45],
   Tip: [0, -76, 0, tipWidth, tipHeight],
   DuelMenu: [0, -76, 0, 94, 41],

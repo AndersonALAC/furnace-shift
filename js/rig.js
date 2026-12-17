@@ -107,7 +107,8 @@ export function localDrinks(r, { call, valid, prop, safe, find, asset, log }) {
   let hand = null,
     keys = null,
     useDown = false,
-    fireDown = false;
+    fireDown = false,
+    clicked = false;
   function bindings() {
     const maps = prop(find("/Script/Engine.Default__InputSettings"), "ActionMappings") || [];
     const keysFor = (action, fallback) => {
@@ -169,8 +170,9 @@ export function localDrinks(r, { call, valid, prop, safe, find, asset, log }) {
       return false;
     }
   }
-  function update(now, menu) {
-    if (!r.multi && !hand) {
+  function update(now, menu, cardInput = false) {
+    clicked = false;
+    if (!r.multi && !hand && !cardInput) {
       useDown = fireDown = false;
       keys = null;
       return false;
@@ -182,9 +184,11 @@ export function localDrinks(r, { call, valid, prop, safe, find, asset, log }) {
       // A button already held when grabbing the mug is not a new sip.
       fire = keys.fire.some(down);
     const pick = !menu && !useDown && (use || keys.use.some(pressed));
-    const drink = hand?.full && !menu && !fireDown && (fire || keys.fire.some(pressed));
+    const trigger = !menu && !fireDown && (fire || keys.fire.some(pressed));
+    clicked = cardInput && trigger && !hand;
+    const drink = hand?.full && trigger;
     useDown = use;
-    fireDown = fire;
+    fireDown = fire || trigger;
     if (hand && (!valid(hand.actor) || !valid(hand.anim) || !valid(hand.mesh))) stop();
     if (hand && drink) {
       hand.full = false;
@@ -216,11 +220,12 @@ export function localDrinks(r, { call, valid, prop, safe, find, asset, log }) {
       hand.sip = 0;
       safe(() => call(hand.mesh, "SetPosition", 0, false));
     }
-    return pick;
+    return pick && r.multi;
   }
   return {
     grab,
     update,
+    clicked: () => clicked,
     stop,
     current: () => (hand ? { i: hand.i, full: hand.full, foreign: false } : null),
   };

@@ -6,6 +6,8 @@ import {
   sight,
   padCenters,
   boardCenter,
+  tillBase,
+  jarCenter,
   inPlayArea,
   tableView,
   handPlane,
@@ -20,7 +22,7 @@ import {
   cupTipPose,
   componentPose,
 } from "../js/controls.js";
-import { panel, active, transition, intent, cards, freeze, resume, timer } from "../js/session.js";
+import { panel, active, transition, intent, clicks, cards, freeze, resume, timer } from "../js/session.js";
 import { display, tag, face, tip } from "../js/screen.js";
 import { models, fixture, screens } from "../art/models.mjs";
 
@@ -29,7 +31,12 @@ function table() {
     m = panel();
   const act = (id, time = 500) => transition(s, m, id, time);
   const aim = (focus) => intent(s, m, focus, cards(s, m), menu(s, m).links)?.[0];
-  return { s, m, act, aim };
+  const click = (focus) => {
+    const actions = clicks(s, m, focus, cards(s, m));
+    for (const action of actions) assert.ok(act(action), action);
+    return actions;
+  };
+  return { s, m, act, aim, click };
 }
 const center = { X: 2312.59, Y: -693.62, Z: -599.52 };
 const eye = { X: 2322, Y: -569, Z: -553 };
@@ -130,11 +137,24 @@ test("a focused card eases up, lowers on exit and never raises its neighbour", (
   assert.deepEqual(animateFan(raw, "", 220), [0, 0, 0, 0, 0, 0]);
 });
 test("the cooked layout has a dark board, six portrait cards and a single independent tip", () => {
-  assert.deepEqual(Object.keys(models), ["Board", "Card"]);
-  assert.deepEqual(Object.keys(fixture), ["Board", "Card0", "Card1", "Card2", "Card3", "Card4", "Card5"]);
+  assert.deepEqual(Object.keys(models), ["Board", "Till", "Card"]);
+  assert.deepEqual(Object.keys(fixture), [
+    "Board",
+    "Till",
+    "Card0",
+    "Card1",
+    "Card2",
+    "Card3",
+    "Card4",
+    "Card5",
+  ]);
   for (let i = 0; i < 6; i++) assert.deepEqual(screens["CardFace" + i], [0, -0.23, 0, 16, 28.3]);
   for (let i = 0; i < 3; i++) assert.equal(screens["Tag" + i][0], padCenters[i]);
-  assert.equal(Object.keys(screens).length, 13);
+  assert.equal(Object.keys(screens).length, 14);
+  assert.equal(screens.Shout[2], 96);
+  assert.deepEqual(fixture.Till, tillBase);
+  assert.equal(aimAt(...jarCenter).focus, "jar");
+  assert.equal(aimAt(tillBase[0], tillBase[1], 7).focus, "till");
   assert.deepEqual(screens.DuelMenu.slice(3, 5), [94, 41]);
   assert.ok(screens.Tip[3] === tipWidth && screens.Tip[4] === tipHeight);
   assert.ok(models.Board.some((t) => t[0].startsWith("!")));
@@ -150,30 +170,28 @@ test("the cooked layout has a dark board, six portrait cards and a single indepe
   assert.ok(models.Card.every((t) => !t[0].startsWith("!")));
 });
 const words = (rows) => rows.map((r) => r.text || "").join(" ");
-test("no tickets in the fan, fresh quote and a separate board press required for paid play", () => {
+test("the board opens a deal directly, the till keeps settings separate, no credit menu", () => {
   const { s, m, act, aim } = table();
-  m.credits = 112;
-  assert.equal(aim("board"), "book");
-  assert.ok(act("book"));
-  assert.deepEqual(cards(s, m), []);
-  assert.equal(aim("menu:quote:300"), undefined);
+  assert.equal(aim("jar"), undefined);
+  assert.equal(aim("till"), "book");
+  assert.ok(act(aim("till")));
+  m.credits = 500;
+  assert.equal(aim("menu:quote:100"), undefined);
   assert.equal(act("start:100"), false);
-  assert.equal(aim("menu:quote:100"), "quote:100");
-  assert.ok(act("quote:100"));
-  assert.equal(aim("menu:start:0"), undefined);
-  assert.match(words(menu(s, m).rows), /胜返 180.*败返 60.*平局原押金重开/);
-  assert.equal(aim("board"), "start:100");
-  m.credits = 30;
-  assert.equal(act("start:100"), false);
-  m.credits = 100;
+  assert.equal(act("quote:100"), false);
+  assert.equal(aim("menu:theme"), "theme");
   assert.ok(act("back"));
-  assert.equal(m.quote, 0);
-  assert.ok(act("quote:100"));
+  assert.equal(aim("board"), "start:0");
   assert.ok(act(aim("board")));
   assert.equal(s.phase, "mix");
-  assert.equal(m.quote, 0);
+  assert.equal(s.stake, 0);
+  assert.equal(aim("jar"), "deposit");
   assert.deepEqual(cards(s, m), []);
-  assert.match(words(menu(s, m).rows), /选择酒单.*更改.*免费.*就是它了/);
+  assert.deepEqual(
+    menu(s, m).links.map(({ id }) => id),
+    ["order", "lock"],
+  );
+  assert.match(words(menu(s, m).rows), /重抽.*免费.*决定/);
   assert.ok(act("order"));
   assert.equal(aim("menu:order"), undefined);
   assert.equal(aim("menu:lock"), "lock");
@@ -201,7 +219,7 @@ test("booking, reroll and lock have their own ray targets from both sides of the
     assert.ok(page.links.length >= 2);
     for (const origin of [eye, { ...eye, X: eye.X - 65 }, { ...eye, X: eye.X + 64 }]) {
       const plane = handPlane(center, origin),
-        pose = menuPose(plane);
+        pose = menuPose(plane, page.strip);
       for (const { id, x, y, w, h } of page.links) {
         const p = pose.center.map(
           (k, i) =>
@@ -212,12 +230,36 @@ test("booking, reroll and lock have their own ray targets from both sides of the
     }
   }
 });
+
+test("offer tooltips on either side keep the two physical menu buttons readable", () => {
+  const { s, m, act } = table();
+  act("start:0");
+  const page = menu(s, m);
+  const edge = Math.max(...page.links.flatMap((l) => [Math.abs(l.x - 940), Math.abs(l.x + l.w - 940)])) / 20;
+  for (const x of [-60, 0, 60]) {
+    const plane = handPlane(center, { ...eye, X: eye.X + x });
+    for (const Yaw of [-115, -93, -76]) {
+      const t = cupTipPose(plane, [], { Yaw, Pitch: -11 }, true);
+      const along = t.center.reduce((v, n, i) => v + (n - plane.origin[i]) * plane.right[i], 0);
+      assert.ok(Math.abs(along) > edge * plane.scale + (t.scale * tipWidth) / 2);
+    }
+  }
+});
 test("previews are separate, only owned cards can trigger an action, the aimed glass alone changes", () => {
-  const { s, m, act, aim } = table();
+  const { s, m, act, aim, click } = table();
   for (const cmd of ["book", "start:0"]) assert.ok(act(cmd));
   s.offer = ["ice", "strong", "worm"];
   assert.deepEqual(cards(s, m), []);
-  assert.equal(menu(s, m).rows.filter((r) => r.beer).length, 3);
+  assert.equal(menu(s, m).rows.filter((r) => r.beer).length, 0);
+  assert.deepEqual(s.cups, []);
+  m.focus = "cup:0";
+  assert.match(words(tip(s, m, [])), /亚肯黑啤.*错乱之钟/);
+  assert.equal(aim(m.focus), undefined);
+  assert.deepEqual(
+    s.offer.map((_, i) => label(s, i)),
+    ["1", "5", "1"],
+  );
+  assert.ok(tag(s, 0, m).length);
   assert.ok(act("lock"));
   assert.deepEqual(cards(s, m), []);
   assert.equal(aim("cup:1"), undefined);
@@ -232,21 +274,25 @@ test("previews are separate, only owned cards can trigger an action, the aimed g
   assert.equal(aim("card:3"), undefined);
   assert.equal(aim("cup:1"), "pickup:1");
   s.you = 1;
-  assert.ok(act(aim("card:0")));
-  assert.equal(aim("card:0"), "cancel");
-  assert.equal(aim("board"), "cancel");
+  assert.equal(aim("card:0"), undefined);
+  assert.deepEqual(click("card:0"), ["arm:0"]);
+  assert.equal(s.target, -1);
+  assert.deepEqual(click("card:0"), ["use:0"]);
+  assert.equal(s.target, 0);
+  assert.equal(aim("board"), undefined);
   const i = s.cups.findIndex((c) => c.id === "ice");
   m.focus = "cup:" + i;
   assert.doesNotMatch(words(tip(s, m, cards(s, m))), /亚肯|错乱/);
-  assert.equal(aim(m.focus), "apply:" + i);
-  assert.ok(act(aim(m.focus)));
+  assert.equal(aim(m.focus), undefined);
+  assert.deepEqual(click(m.focus), ["apply:" + i]);
   assert.equal(label(s, i), "1");
   assert.equal(cards(s, m).length, 2);
   assert.match(words(tip(s, m, cards(s, m))), /亚肯黑啤.*1 度.*下轮抽到.*错乱之钟/);
   assert.equal(aim(m.focus), "pickup:" + i);
-  assert.ok(act(aim("card:0")));
+  click("card:0");
   assert.equal(aim(m.focus), undefined);
-  assert.ok(act("cancel"));
+  assert.deepEqual(click(m.focus), [], "an inspected cup cannot be inspected twice");
+  assert.deepEqual(click(""), ["disarm"]);
   assert.ok(act("pickup:" + i));
   assert.deepEqual(cards(s, m), []);
   assert.ok(act("consume"));
@@ -350,7 +396,10 @@ test("over-cap hands page only genuine entries, pay for each discard and cannot 
     cards(s, m).map((c) => c.id),
     ["kiss"],
   );
-  assert.equal(aim("card:0"), "discard:6");
+  assert.equal(aim("card:0"), undefined);
+  assert.deepEqual(clicks(s, m, "card:0", cards(s, m)), ["arm:6"]);
+  assert.ok(act("arm:6"));
+  assert.deepEqual(clicks(s, m, "card:0", cards(s, m)), ["discard:6"]);
   assert.equal(aim("card:1"), undefined);
   assert.equal(act("order"), false);
   assert.ok(act("discard:6"));
@@ -393,6 +442,13 @@ test("pause preserves the drink, reveal, timer and cards, including a fresh pane
 test("the scoreboard contains only scores and headings, even on payments, focus, alerts or results", () => {
   const { s, m, act, aim } = table();
   m.theme = "local";
+  m.localTitle = "新酒保";
+  const heading = display(s, m).filter((row) => row.text);
+  assert.deepEqual(
+    heading.map((row) => row.text),
+    ["新酒保"],
+  );
+  assert.ok(heading[0].x + heading[0].w < 408);
   m.localTitle = "Guest";
   m.originalNumbers = true;
   s.tier = 3;
@@ -409,18 +465,7 @@ test("the scoreboard contains only scores and headings, even on payments, focus,
   }
   s.tier = s.highest = 99;
   assert.deepEqual(keys(), ["Guest", "D0", "Rule", "D2", "D5", "D8", "You", "D0", "Rule", "D1", "D4", "D4"]);
-  for (const cmd of [
-    "book",
-    "quote:100",
-    "back",
-    "start:0",
-    "order",
-    "lock",
-    "ready",
-    "pickup:0",
-    "consume",
-    "next",
-  ]) {
+  for (const cmd of ["book", "back", "start:0", "order", "lock", "ready", "pickup:0", "consume", "next"]) {
     assert.ok(act(cmd));
     scoresOnly();
     m.alert = "存档不可用";

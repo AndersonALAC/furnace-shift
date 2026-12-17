@@ -1,4 +1,5 @@
 import { initial, snapshot, validGame, open, terminal, step } from "./game.js";
+import { exchangeError, transfer, walletDelta } from "./exchange.js";
 
 // Two alternating, verified records. The files belong to the mod; only the
 // in-game wallet is allowed to debit or credit the native save.
@@ -78,10 +79,23 @@ function readRow(raw, owner) {
     if (!validGame(row.state)) return null;
     const t = row.pending;
     if (t) {
+      if (!row.slot || !integer(t.before) || !integer(t.after)) return null;
+      if (transfer(t.kind)) {
+        // A receipt contains the post-exchange state and both balances.
+        // Reconstruct the pre-exchange purse to verify the exact quoted rate.
+        const delta = t.after - t.before;
+        const original = { ...row.state, coins: t.coins };
+        if (
+          !integer(t.coins) ||
+          t.coins - delta !== row.state.coins ||
+          exchangeError(original, t.kind, t.before) ||
+          walletDelta(original, t.kind) !== delta
+        )
+          return null;
+        return row;
+      }
       if (
-        !row.slot ||
-        !integer(t.before) ||
-        !integer(t.after) ||
+        t.kind !== undefined ||
         !row.state.stake ||
         t.after - t.before !== (terminal(row.state) ? row.state.paid : -row.state.stake) ||
         (terminal(row.state)
@@ -120,7 +134,7 @@ export function ledger(io) {
   }
   function balance() {
     const n = io.balance();
-    if (!integer(n)) throw Error("余额不可用，请选择练习");
+    if (!integer(n)) throw Error("信用点余额不可用");
     return n;
   }
   function finish() {
@@ -195,5 +209,26 @@ export function ledger(io) {
     save(state, slot, { before, after, revision: io.revision() });
     finish();
   }
-  return { load, commit, balance, hasPending: () => !!live?.pending };
+  function exchange(prev, kind) {
+    if (!transfer(kind) || live?.pending || !live) throw Error(locked);
+    const state = snapshot(prev);
+    if (
+      !validGame(state) ||
+      JSON.stringify(live.state) !== JSON.stringify(state) ||
+      state.phase !== prev.phase
+    )
+      throw Error("酒局状态已变化");
+    const slot = state.stake && !terminal(state) ? live.slot : io.slot;
+    checkSlot(slot);
+    const before = balance(),
+      reason = exchangeError(state, kind, before);
+    if (reason) throw Error(reason);
+    const delta = walletDelta(state, kind),
+      coins = state.coins;
+    state.coins -= delta;
+    save(state, slot, { kind, coins, before, after: before + delta, revision: io.revision() });
+    finish();
+    return snapshot(state);
+  }
+  return { load, commit, exchange, balance, hasPending: () => !!live?.pending };
 }

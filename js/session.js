@@ -2,8 +2,10 @@ import { nextTheme, custom, revealDuration, lowerCupMs } from "./guest.js";
 import { HAND_LIMIT, CARDS, CARD_BEER, COIN_SPEED } from "./balance.js";
 import { step, targetable, open } from "./game.js";
 import { aimable, temp, cardLevel, unusable, describe, tax } from "./duel.js";
+import { bankOpen, tipAmount, walletDelta } from "./exchange.js";
+import { shuffleMs } from "./shuffle.js";
 import { drawTime } from "./hud.js";
-const delays = { pour: 2950, second: lowerCupMs + 120, coin: 3850, accepted: 1860 };
+const delays = { pour: shuffleMs, second: lowerCupMs + 120, coin: 3850, accepted: 1860 };
 export const panel = (s) => ({
   paused: !!s && open(s),
   menu: false,
@@ -13,7 +15,9 @@ export const panel = (s) => ({
   due: 0,
   remaining: 0,
   booking: false,
-  quote: 0,
+  armed: -1,
+  receipt: "",
+  receiptUntil: 0,
   credits: null,
   page: 0,
   noticeUntil: 0,
@@ -40,16 +44,13 @@ export function transition(s, m, action, now) {
     if (action === "book" && !m.booking) {
       m.booking = true;
       m.recap = s.phase === "result";
-      m.quote = 0;
       return true;
     }
-    if (!m.booking) return false;
-    if (action === "back") {
-      if (m.quote) m.quote = 0;
-      else m.booking = m.recap = false;
-      return true;
-    }
-    if (!m.quote) {
+    if (m.booking) {
+      if (action === "back") {
+        m.booking = m.recap = false;
+        return true;
+      }
       if (action === "theme") {
         m.theme = nextTheme(m);
         return true;
@@ -63,16 +64,23 @@ export function transition(s, m, action, now) {
         m.recap = false;
         return true;
       }
-      if (/^quote:(100|300|500)$/.test(action)) {
-        const amount = Number(action.slice(6));
-        if (m.credits == null || m.credits < amount) return false;
-        m.quote = amount;
-        return true;
-      }
     }
-    if (action !== "start:" + m.quote || (m.quote > 0 && !(m.credits >= m.quote))) return false;
+    if (action !== "start:0") return false;
+  }
+  if (action === "disarm" && m.armed >= 0) {
+    m.armed = -1;
+    return true;
+  }
+  if (/^arm:\d{1,2}$/.test(action)) {
+    const index = Number(action.slice(4));
+    const c = cards(s, m).find((h) => h.index === index);
+    if (!c?.action || c.action === "cancel") return false;
+    if (s.target >= 0 && !step(s, "cancel")) return false;
+    m.armed = index;
+    return true;
   }
   if (action === "page" && s.phase === "discard" && s.hand.length > 6) {
+    m.armed = -1;
     m.page = (m.page + 1) % Math.ceil(s.hand.length / 6);
     return true;
   }
@@ -89,7 +97,7 @@ export function transition(s, m, action, now) {
     m.booking = true;
     m.recap = true;
   } else m.booking = m.recap = false;
-  m.quote = 0;
+  m.armed = -1;
   m.page = 0;
   const ms = duration(s, m);
   m.due = ms ? now + ms : 0;
@@ -98,12 +106,13 @@ export function transition(s, m, action, now) {
 export function freeze(s, m, now) {
   if (!active(s, m)) return false;
   if (s.phase === "held") step(s, "putback");
+  m.receiptUntil = 0;
   m.remaining = m.due ? Math.max(1, m.due - now) : 0;
   m.due = 0;
   m.focus = "";
   m.paused = open(s);
   m.booking = m.recap = false;
-  m.quote = 0;
+  m.armed = -1;
   return true;
 }
 export function resume(s, m, now) {
@@ -131,26 +140,26 @@ export function cards(s, m) {
   return s.hand.slice(first, first + 6).map((c, i) => {
     const index = first + i,
       drop = s.phase === "discard",
-      choosing = s.target === index;
+      choosing = s.target === index,
+      prepared = m.armed === index;
     const hidden = !!c.hidden && !drop;
     const rank = temp(c.id) ? c.rank : cardLevel(s, c.id);
     const why = unusable(s, index);
     const action = drop ? "discard:" + index : why ? "" : choosing ? "cancel" : "use:" + index;
     const tail = tax(s) ? " · " + tax(s) + " 枚" : "";
     const caption = drop
-      ? "弃掉这张 · 获得 " + 3 * (s.rules.includes("double") ? 2 : s.rules.includes("triple") ? 3 : 1) + " 枚"
+      ? (prepared ? "再点左键弃掉" : "左键准备弃牌") +
+        " · 获得 " +
+        3 * (s.rules.includes("double") ? 2 : s.rules.includes("triple") ? 3 : 1) +
+        " 枚"
       : choosing
-        ? "对准酒杯按 E · 再选此牌取消"
-        : why ||
-          (hidden
-            ? "使用未知卡"
-            : CARDS[c.id].aim
-              ? "选定目标"
-              : CARDS[c.id].end
-                ? "使用后立即选杯"
-                : "使用") +
-            " · E" +
-            tail;
+        ? "左键选杯 · 再点此牌取消"
+        : (why && hidden ? "当前不能出牌" : why) ||
+          (prepared
+            ? !hidden && CARDS[c.id].aim
+              ? "左键选杯 · 或再点本牌指定目标"
+              : "再点左键打出"
+            : "左键准备 · 再点打出") + tail;
     return {
       id: hidden ? "back" : c.id,
       beer: hidden ? null : CARD_BEER[c.id],
@@ -160,7 +169,7 @@ export function cards(s, m) {
       caption,
       action,
       index,
-      chosen: choosing,
+      chosen: choosing || prepared,
       role: "self",
       spent: !drop && s.phase === "play" && !!why && !temp(c.id),
       passive: temp(c.id),
@@ -173,26 +182,46 @@ export function intent(s, m, focus, hand, links = []) {
   if (m.error) return focus === "board" ? ["retry", "重新读取酒局"] : null;
   if (focus === "board") {
     if (m.paused) return ["resume", "继续酒局"];
-    if (m.booking)
-      return m.quote ? ["start:" + m.quote, "确认押入 " + m.quote + " 信用点"] : ["back", "收起酒单"];
-    if (!open(s)) return ["book", s.phase === "result" ? "继续连战" : "选择练习或押金"];
-    if (s.target >= 0) return ["cancel", "取消选牌"];
+    if (!open(s)) return ["start:0", s.phase === "result" ? "继续连战" : "开始酒局"];
     return null;
   }
   if (m.paused) return null;
+  if (focus === "till") {
+    if (!open(s)) return m.booking ? ["back", "收起"] : ["book", "取币 · 主题与连战设置"];
+    const n = walletDelta(s, "cash");
+    return n ? ["cash", "取出 " + n + " 枚 → " + n + " 信用点"] : null;
+  }
+  if (focus === "jar" && bankOpen(s)) return ["deposit", tipAmount + " 信用点 → " + tipAmount + " 枚硬币"];
   if (focus.startsWith("menu:")) {
     const link = links.find((c) => c.id === focus.slice(5));
     return link?.enabled ? [link.id, link.prompt] : null;
   }
   const [kind, id] = focus.split(":"),
     i = Number(id);
+  if (kind !== "cup" || m.armed >= 0) return null;
+  return targetable(s, i) ? ["pickup:" + i, ""] : null;
+}
+
+// E never arms, plays or discards a card. Resolve one rising edge against
+// the current reticle, not the last native use component from the prior frame.
+export function clicks(s, m, focus, hand) {
+  if (m.paused || m.alert || m.menu || m.error || !["play", "discard"].includes(s.phase)) return [];
+  const [kind, key] = focus.split(":"),
+    i = Number(key);
   if (kind === "card") {
     const c = hand[i];
-    if (!c?.action) return null;
-    const prompt = c.action === "cancel" ? "取消选牌" : c.action.startsWith("discard:") ? "弃掉" : "使用";
-    return [c.action, prompt + c.title];
+    if (!c?.action) return [];
+    return [c.action === "cancel" || m.armed === c.index ? c.action : "arm:" + c.index];
   }
-  if (kind !== "cup") return null;
-  if (s.target >= 0 && aimable(s, i)) return ["apply:" + i, "对这杯使用" + CARDS[s.hand[s.target].id].name];
-  return targetable(s, i) ? ["pickup:" + i, ""] : null;
+  if (kind === "cup") {
+    if (s.target >= 0) return aimable(s, i) ? ["apply:" + i] : [];
+    const card = s.hand[m.armed];
+    // A face-down card must be confirmed on the card first. Offering a
+    // shortcut to a cup would reveal its target type before committing.
+    if (card && !card.hidden && CARDS[card.id].aim && aimable({ ...s, target: m.armed }, i))
+      return ["use:" + m.armed, "apply:" + i];
+    return [];
+  }
+  if (m.armed >= 0) return ["disarm"];
+  return s.target >= 0 ? ["cancel"] : [];
 }

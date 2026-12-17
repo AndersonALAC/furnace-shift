@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { radioDistance, radioPanel, captions } from "../js/radio.js";
+import { radioDistance, radioPanel, captions, shoutLayout } from "../js/radio.js";
 
-const line = { clip: { name: "BAR_TALK_1", ms: 5800 }, at: 1000 };
+const line = { clip: { name: "exampleLine1", ms: 5800 }, at: 1000 };
 const table = new Map([
   [line.clip.name, "台词甲"],
-  ["BAR_TALK_2", "台词乙"],
+  ["exampleLine2", "台词乙"],
 ]);
 function hud() {
   const pc = {},
@@ -120,7 +120,7 @@ test("join an existing line, don't regenerate UI at the range boundary, give mis
   assert.equal(panels.length, 3);
   assert.equal(panels[2].line, "台词甲");
   assert.ok(events.filter((x) => x.obj === native).every((v) => v.cmd === "IsVisible"));
-  tick(5450, 750, { at: 5450, clip: { name: "BAR_TALK_2", ms: 1100 } });
+  tick(5450, 750, { at: 5450, clip: { name: "exampleLine2", ms: 1100 } });
   assert.equal(panels[2].visible, false);
   assert.equal(panels[3].line, "台词乙");
   tick(6600, 770, null);
@@ -132,13 +132,13 @@ test("join an existing line, don't regenerate UI at the range boundary, give mis
   assert.ok(!panels.some((p) => p.visible));
 });
 test("malformed or absent private subtitles neither invent a line nor break the voice", () => {
-  const src = [line.clip, { name: "BAR_TALK_2" }, { name: "BAR_TALK_3" }];
+  const src = [line.clip, { name: "exampleLine2" }, { name: "exampleLine3" }];
   const json = JSON.stringify({
     version: 1,
     language: "zh-Hans",
-    lines: { BAR_TALK_1: " 一 ", BAR_TALK_2: "<b>script", BAR_TALK_3: "\n", END_0: "no" },
+    lines: { exampleLine1: " 一 ", exampleLine2: "<b>script", exampleLine3: "\n", END_0: "no" },
   });
-  assert.deepEqual([...captions(json, src)], [["BAR_TALK_1", "一"]]);
+  assert.deepEqual([...captions(json, src)], [["exampleLine1", "一"]]);
   for (const raw of ["", null, undefined, "[1,2]", "{", "!".repeat(270000)])
     assert.equal(captions(raw, src).size, 0);
   const { tick, panels } = hud();
@@ -182,7 +182,7 @@ test("the existing radio line plays to completion in equipment and disappears be
   r.pc.bShowMouseCursor = false;
   tick(9700, 2500, null);
   assert.equal(old.attached, false, "clean up on return without waiting for more speech");
-  tick(9910, 2500, { clip: { name: "BAR_TALK_2", ms: 1900 }, at: 9900 });
+  tick(9910, 2500, { clip: { name: "exampleLine2", ms: 1900 }, at: 9900 });
   assert.equal(panels.length, 2);
   assert.equal(panels[1].line, "台词乙");
   assert.deepEqual(logs, []);
@@ -219,7 +219,7 @@ test("a queued reply in the preview reuses the same panel and lets the player ke
   tick(6830, 24900, null);
   tick(7340, 24900, null);
   assert.ok(first.attached && !first.visible);
-  const next = { clip: { name: "BAR_TALK_2", ms: 1700 }, at: 7510 };
+  const next = { clip: { name: "exampleLine2", ms: 1700 }, at: 7510 };
   tick(7610, 24900, next);
   assert.equal(panels.length, 1);
   assert.equal(first.line, "台词乙");
@@ -265,7 +265,67 @@ test("a transient widget creation error affects one line, never the whole lobby"
   assert.equal(panels.length, 0);
   r.viewport.map = "LVL_SpaceRig";
   r.viewport.loading = false;
-  tick(7020, 2910, { clip: { name: "BAR_TALK_2", ms: 1900 }, at: 7000 });
+  tick(7020, 2910, { clip: { name: "exampleLine2", ms: 1900 }, at: 7000 });
   assert.equal(panels.length, 1);
   assert.equal(panels[0].line, "台词乙");
+});
+
+test("the native shout box follows the same running sentence between the bar, dance floor and radio", () => {
+  const { api, r, events, panels, icon, logs } = hud();
+  const anchor = {};
+  r.actor = { Shout: anchor };
+  const call = api.call;
+  let creations = 0;
+  api.call = (o, k, ...a) => {
+    if (k === "Create" && /UI_ShoutBox/.test(a[1])) {
+      creations++;
+      return { DATA_Message: {}, DATA_Class: {}, CharacterIcon: {} };
+    }
+    if (k === "SetWidget") anchor.box = a[0];
+    if (k === "SetBrushFromTexture") o.image = a[0];
+    return call(o, k, ...a);
+  };
+  const p = radioPanel(r, api, table, () => icon, "Guest");
+  p.update(line, 170, 1000, false, true);
+  const w = anchor.box;
+  assert.ok(w.visible);
+  assert.equal(w.DATA_Message.text, "台词甲");
+  assert.equal(w.DATA_Class.text, "Guest");
+  assert.equal(w.CharacterIcon.image, icon);
+  p.update(line, 1090, 1750, false, true);
+  assert.equal(creations, 1);
+  assert.equal(panels.length, 0);
+  p.update(line, 1250, 2600, false, false);
+  assert.equal(anchor.box, null);
+  assert.equal(w.visible, false);
+  assert.equal(panels[0].line, "台词甲");
+  assert.ok(panels[0].progress > 0);
+  p.update(line, 900, 3100, false, true);
+  assert.ok(!panels[0].attached && anchor.box.visible);
+  assert.equal(creations, 2);
+  p.update(null, 900, 6900, false, true);
+  assert.equal(anchor.box, null);
+  assert.equal(events.filter((e) => e.cmd === "OnMissionShout").length, 1);
+  assert.deepEqual(logs, []);
+});
+
+test("the native label keeps greetings on one row and splits long captions at readable widths", () => {
+  const short = "欢迎光临！今天想喝点什么？";
+  const a = shoutLayout(short);
+  assert.equal(a.message, short);
+  assert.ok(a.width > 280 && a.width <= 363);
+  const long = "今晚有特别的饮品，想看看今天的推荐吗？";
+  const b = shoutLayout(long);
+  assert.equal(b.message, "今晚有特别的饮品，\n想看看今天的推荐吗？");
+  for (const v of [
+    long,
+    "灯".repeat(80),
+    "好".repeat(14) + "！你要哪杯？",
+    "试试😄这个新配方，今天的招牌很特别！",
+  ]) {
+    const { message, width } = shoutLayout(v);
+    assert.equal(message.replaceAll("\n", ""), v);
+    assert.ok(width >= 172 && width <= 363);
+    assert.ok(message.split("\n").every((l) => Array.from(l).length <= 15 && !/^[，。！？]/.test(l)));
+  }
 });

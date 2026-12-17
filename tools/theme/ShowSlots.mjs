@@ -145,10 +145,25 @@ export const music = [
   "bgm210",
 ];
 
-export const cardIds = ["check", "two", "calm", "flip", "bell", "kiss", "break", "bless", "reset", "dope", "liver", "drunk"];
+export const cardIds = [
+  "check",
+  "two",
+  "calm",
+  "flip",
+  "bell",
+  "kiss",
+  "break",
+  "bless",
+  "reset",
+  "dope",
+  "liver",
+  "drunk",
+];
 
 export const duelSounds = [
-  ...["up", "down"].flatMap((direction) => Array.from({ length: 9 }, (_, i) => `score.${direction}.${i + 1}`)),
+  ...["up", "down"].flatMap((direction) =>
+    Array.from({ length: 9 }, (_, i) => `score.${direction}.${i + 1}`),
+  ),
   "challenge.bonus",
   "coin.flip",
   "coin.settle",
@@ -176,6 +191,7 @@ export const voiceRoles = [
   "again",
   "start",
   "talk",
+  "greet",
   "resume",
   "settings",
   "idle",
@@ -201,9 +217,26 @@ export const voiceRoles = [
   "reset",
   "victory",
   "invite",
-  ...["double", "triple", "tax", "water", "spirit", "sins", "astra", "sudden", "end", "chaos", "fog", "limit", "hangover", "blind", "ban", "decree", "last", "favor"].map(
-    (id) => "rival-" + id,
-  ),
+  ...[
+    "double",
+    "triple",
+    "tax",
+    "water",
+    "spirit",
+    "sins",
+    "astra",
+    "sudden",
+    "end",
+    "chaos",
+    "fog",
+    "limit",
+    "hangover",
+    "blind",
+    "ban",
+    "decree",
+    "last",
+    "favor",
+  ].map((id) => "rival-" + id),
   "rival-combo",
   "rival-first",
 ];

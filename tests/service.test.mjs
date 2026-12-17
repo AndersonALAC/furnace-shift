@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { barWeight, floorChat, onFloor, orderEvents, barService } from "../js/service.js";
+import { barWeight, arrivals, floorChat, onFloor, orderEvents, barService } from "../js/service.js";
 
 const bar = { X: 2312.588, Y: -693.617, Z: -599.519 };
 const point = (dx, dy, z = 35) => ({ X: bar.X + dx, Y: bar.Y + dy, Z: bar.Z + z });
@@ -18,12 +18,12 @@ test("the room includes the jukebox wall and dance floor from every direction, w
   assert.equal(barWeight(bar, point(-750, 500)), 0);
   assert.equal(barWeight(bar, point(20, 555, 295)), 0);
   assert.equal(barWeight(bar, point(-457.5, 190)), 0.5);
-  for(let i=0;i<64;i++){
-    const t=Math.PI*i/32;
-    assert.equal(barWeight(bar,point(38+480*Math.cos(t),829+480*Math.sin(t))),1);
+  for (let i = 0; i < 64; i++) {
+    const t = (Math.PI * i) / 32;
+    assert.equal(barWeight(bar, point(38 + 480 * Math.cos(t), 829 + 480 * Math.sin(t))), 1);
   }
-  assert.ok(barWeight(bar,point(580,1170))<barWeight(bar,point(580,1040)));
-  assert.equal(barWeight(bar,point(38,1580)),0);
+  assert.ok(barWeight(bar, point(580, 1170)) < barWeight(bar, point(580, 1040)));
+  assert.equal(barWeight(bar, point(38, 1580)), 0);
 });
 test("a menu emits exactly one greeting and one outcome, including two notifications in a single tick", () => {
   const e = orderEvents();
@@ -213,4 +213,29 @@ test("deferred particle load retries safely and other changes are respected on r
   rig2.service.start(0);
   assert.equal(rig2.notify.PSTemplate, rig2.particle);
   rig2.service.stop();
+});
+
+test("one 85% roll per arrival covers both venues, including direct entry from the back", () => {
+  const outside = point(800, 555),
+    rail = point(-150, 72),
+    floor = point(41, 1210);
+  let rolls = [0.8499, 0.85, 0.22];
+  const gate = arrivals(() => rolls.shift());
+  const at = (ms, where, busy = false) => gate.sample(bar, where, ms, busy);
+  assert.equal(at(0, outside), "");
+  assert.equal(at(180, floor), "greet");
+  assert.equal(at(8020, rail), "");
+  at(10010, outside);
+  assert.equal(at(18000, rail), "", "the cooldown also covers a short visit to a terminal");
+  at(55000, outside);
+  assert.equal(at(55900, floor), "");
+  at(60000, outside);
+  assert.equal(at(67000, rail), "", "a failed roll cannot retry while inside");
+  assert.equal(at(130000, floor), "");
+  at(130100, outside);
+  assert.equal(at(134000, rail, true), "");
+  assert.equal(at(135000, rail), "", "do not greet after closing an order menu");
+  at(136000, outside);
+  assert.equal(at(140000, rail), "greet");
+  assert.deepEqual(rolls, []);
 });

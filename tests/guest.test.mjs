@@ -57,12 +57,12 @@ test("local manifest accepts bounded frame counts and never resolves arbitrary p
   for (const clips of [
     {},
     { idle: clip(-1) },
-    { idle: clip(61) },
-    { idle: clip(1, 21) },
+    { idle: clip(91) },
+    { idle: clip(1, 31) },
     { idle: clip(1, 0) },
     { idle: clip(1.1) },
     { idle: clip(), pour: {} },
-    Object.fromEntries(cues.map((x) => [x, clip(31)])),
+    Object.fromEntries(cues.map((x) => [x, clip(61)])),
   ]) {
     assert.equal(parse(data({ clips })), null);
   }
@@ -76,7 +76,7 @@ test("local manifest accepts bounded frame counts and never resolves arbitrary p
   assert.equal(preferences('{"theme":"amber"}', null).theme, house);
 });
 
-test("theme selection, mute and payment confirmation are separate and never touch the deal", () => {
+test("theme selection and mute stay on the dispenser, without a buy-in or a deal", () => {
   const s = initial(456),
     m = meta(resident),
     before = structuredClone(s);
@@ -97,10 +97,9 @@ test("theme selection, mute and payment confirmation are separate and never touc
   assert.equal(aim("mute"), undefined);
   assert.ok(act(aim("theme")));
   assert.equal(m.theme, resident);
-  assert.ok(act("quote:100"));
-  assert.equal(act("theme"), false);
-  assert.equal(act("mute"), false);
-  assert.equal(aim("theme"), undefined);
+  assert.equal(act("quote:100"), false);
+  assert.equal(act("start:100"), false);
+  assert.equal(aim("quote:100"), undefined);
   assert.deepEqual(s, before);
   assert.ok(act("back"));
   assert.ok(act("start:0"));

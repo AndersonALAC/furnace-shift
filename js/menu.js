@@ -1,8 +1,9 @@
 // The bar menu is a single physical widget. The button rectangles are also
 // the sole source of aim targets, in the same 1880 × 820 coordinate system.
-import { BEERS, CARDS, HAND_LIMIT, LAST, RULES, STAKES, TIERS } from "./balance.js";
-import { signed, multiplier, returnsFor, canSkip, skipCost, canRefresh } from "./game.js";
-import { bonus, alcohol, mixtureCost, ruleCost, factor } from "./duel.js";
+import { CARDS, HAND_LIMIT, LAST, RULES, TIERS } from "./balance.js";
+import { signed, canSkip, skipCost, canRefresh } from "./game.js";
+import { bonus, mixtureCost, ruleCost } from "./duel.js";
+import { walletDelta } from "./exchange.js";
 import { coinFace } from "./session.js";
 import { custom, title, nextTheme } from "./guest.js";
 import { line, fill, print } from "./screen.js";
@@ -73,32 +74,10 @@ export function menu(s, m, now = 0) {
     label("right", 1322, 15, 520, 103, right, 42, gold);
   }
   if (m.booking) {
-    if (m.quote) {
-      const stake = m.quote;
-      frame("确认押注", rank(s.tier), meter(s));
-      label("amount", 40, 180, 1800, 144, stake + " 信用点   × " + multiplier(s.tier), 88);
-      label(
-        "terms",
-        40,
-        339,
-        1800,
-        95,
-        "胜返 " +
-          returnsFor({ level: s.tier }, "win", stake) +
-          "      败返 " +
-          returnsFor(s, "loss", stake) +
-          "      平局原押金重开",
-        47,
-        blush,
-      );
-      label("confirm", 40, 465, 1800, 100, "对准右侧计分板按 E 确认", 51);
-      button("back", 584, 619, 712, 133, "重新选择");
-      return page;
-    }
     const summary = m.recap && s.phase === "result";
     const win = s.outcome === "win",
       cleared = win && s.level === LAST;
-    const head = !summary ? "轮盘酒局" : cleared ? "99 连战通关" : win ? "本场胜利" : "本场落败";
+    const head = !summary ? "吧台设置" : cleared ? "99 连战通关" : win ? "本场胜利" : "本场落败";
     const upcoming = summary && win ? "下一场  " + pad(s.tier) + " / " + LAST : rank(s.tier);
     frame(head, upcoming, meter(s));
     const receipt = s.stake ? "    返还 " + s.paid + " 信用点" : "";
@@ -114,26 +93,42 @@ export function menu(s, m, now = 0) {
         TIERS[s.tier - 1].player +
         "    酒保 " +
         TIERS[s.tier - 1].limit +
-        "       胜返 ×" +
-        multiplier(s.tier) +
-        "    败返 60%";
+        "       信用点 " +
+        (m.credits ?? "—");
     label("brief", 35, 135, 1810, 91, note, 44, summary && win ? mint : blush);
-    let freeAction = "免费练习";
-    if (summary) freeAction = cleared ? "新一轮连战" : win ? "继续连战" : "重试本场";
-    STAKES.forEach((v, i) => {
-      const enough = !v || (m.credits != null && m.credits >= v);
-      button(
-        v ? "quote:" + v : "start:0",
-        49 + 450 * i,
-        238,
-        431,
-        188,
-        v ? v + " 信用点" : freeAction,
-        !v ? "不扣信用点" : !enough ? "余额不足" : "胜返 " + returnsFor({ level: s.tier }, "win", v),
-        !v,
-        enough,
-      );
-    });
+    button(
+      "start:0",
+      49,
+      238,
+      620,
+      188,
+      summary ? (cleared ? "新一轮连战" : win ? "继续连战" : "重试本场") : "开始酒局",
+      rank(s.tier),
+      true,
+    );
+    const batch = walletDelta(s, "cash");
+    button(
+      "cash",
+      697,
+      238,
+      551,
+      188,
+      "取出 " + batch + " 枚",
+      "兑换 " + batch + " 信用点",
+      false,
+      !!batch && m.credits != null,
+    );
+    button(
+      "cashAll",
+      1276,
+      238,
+      554,
+      188,
+      "全部取出",
+      "兑换 " + s.coins + " 信用点",
+      false,
+      !!s.coins && m.credits != null,
+    );
     button("skip:5", 49, 455, 431, 135, "跳过 5 场", skipCost(5) + " 枚", false, canSkip(s, 5));
     button("skip:10", 499, 455, 431, 135, "跳过 10 场", skipCost(10) + " 枚", false, canSkip(s, 10));
     button("theme", 949, 455, 431, 135, "换酒保", title({ ...m, theme: nextTheme(m) }));
@@ -148,13 +143,14 @@ export function menu(s, m, now = 0) {
       false,
       m.theme === custom && !!m.localAudio,
     );
+    button("back", 1399, 626, 431, 131, "收起");
     label(
       "footer",
       42,
       642,
-      1796,
+      1290,
       100,
-      "最高第 " + s.highest + " 场     连胜 " + s.streak + "     最高分 " + s.best + "     对准计分板收起",
+      "最高第 " + s.highest + " 场     连胜 " + s.streak + "     最高分 " + s.best,
       38,
       blush,
     );
@@ -162,92 +158,22 @@ export function menu(s, m, now = 0) {
   }
   const left = rank(s.level) + "   ·   第 " + s.turn + " 回合";
   if (s.phase === "mix") {
-    frame("选择酒单", left, meter(s));
-    for (let i = 0; i < 3; i++) {
-      const id = s.offer[i],
-        b = BEERS[id],
-        x = 48 + 600 * i,
-        y = 155,
-        special = !!b.card,
-        abv = alcohol(s, id);
-      box("well" + i, x, y, 581, 302, special ? c(0.063, 0.009, 0.027) : c(0.026, 0.008, 0.014));
-      box("edge" + i, x, y, 581, 5, special ? coral : rim);
-      rows.push({
-        key: "stock-" + i + "-" + id,
-        beer: id,
-        stock: true,
-        x: x + 16,
-        y: y + 49,
-        w: 190,
-        h: 190,
-        tint: ivory,
-      });
-      label("type" + i, x + 198, y + 16, 372, 77, b.name, 43);
-      label(
-        "value" + i,
-        x + 198,
-        y + 88,
-        372,
-        106,
-        String(abv) + " 度",
-        63,
-        abv < 0 ? mint : abv >= 5 ? coral : ivory,
-      );
-      label(
-        "draw" + i,
-        x + 14,
-        y + 211,
-        553,
-        78,
-        special ? "下轮抽  " + CARDS[b.card].name : "随机基础牌",
-        36,
-        special ? gold : faded,
-      );
-    }
-    const b = bonus(s),
-      fee = mixtureCost(s);
-    label(
-      "bonus",
-      31,
-      471,
-      1818,
-      81,
-      "基础 " +
-        b.base +
-        "     同类 ×" +
-        b.multiplier +
-        "     特殊 +" +
-        b.special +
-        (factor(s) > 1 ? "     规则 ×" + factor(s) : "") +
-        "       锁定 +" +
-        b.total +
-        " 枚",
-      44,
-      gold,
-    );
-    label(
-      "effect",
-      30,
-      548,
-      1820,
-      68,
-      s.rules.length ? "本回合   " + ruleNames(s) : "确认后倒杯洗乱，三杯均未知",
-      36,
-      blush,
-    );
+    page.strip = true;
+    const fee = mixtureCost(s),
+      reward = bonus(s).total;
     button(
       "order",
-      48,
-      637,
-      762,
-      135,
-      "更改   ·   " + (fee ? fee + " 枚" : "免费"),
-      "",
+      368,
+      141,
+      556,
+      162,
+      "重抽",
+      (fee ? fee + " 枚" : "免费") + "   ·   余 " + s.coins,
       false,
       canRefresh(s, "order"),
-      "更改整组酒单",
+      "重抽酒单",
     );
-    button("lock", 840, 637, 990, 135, "就是它了", "", true, true, "确认酒单并倒酒");
+    button("lock", 956, 141, 556, 162, "决定", "获得 " + reward + " 枚", true, true, "决定并洗杯");
     return page;
   }
   if (s.phase === "proposal" || s.phase === "accepted") {
@@ -293,7 +219,7 @@ export function menu(s, m, now = 0) {
   page.strip = true;
   let hint =
     s.phase === "discard"
-      ? "超出 " + (s.hand.length - HAND_LIMIT) + " 张 · 选牌弃掉"
+      ? "超出 " + (s.hand.length - HAND_LIMIT) + " 张 · 左键两次弃牌"
       : s.phase === "draw"
         ? s.drawn.length
           ? "抽到 " + s.drawn.map((k) => CARDS[k].name).join("、")
@@ -307,7 +233,7 @@ export function menu(s, m, now = 0) {
                 ? "平局 · 恢复手牌，本场重开"
                 : "饮酒结算"
               : s.target >= 0
-                ? CARDS[s.hand[s.target].id].name + " · 对准一杯按 E"
+                ? CARDS[s.hand[s.target].id].name + " · 左键指定酒杯"
                 : s.taken.length
                   ? "再选一杯"
                   : s.final?.id === "bell"
@@ -319,7 +245,7 @@ export function menu(s, m, now = 0) {
                       : s.allowed
                         ? "本轮仅可使用" + CARDS[s.allowed].name
                         : ruleNames(s) ||
-                          (s.you === 0 && s.turn === 1 ? "E 拿杯 · 左键喝酒" : "瞄准手牌或酒杯");
+                          (s.you === 0 && s.turn === 1 ? "左键选牌 · E 拿杯 · 左键喝酒" : "瞄准手牌或酒杯");
   if (s.phase === "play" && s.target < 0 && m.noticeUntil > now) hint = "冷静 ×3  ·  自我亵渎";
   const paging = s.hand.length > 6 && s.phase === "discard";
   box("base", 62, 689, 1756, 122, paper);

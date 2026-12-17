@@ -378,3 +378,90 @@ test("upgrading a paid 0.9 Blackout preserves the rolled Breakthrough and never 
   assert.deepEqual(r.drawn, ["break"]);
   assert.deepEqual(io.changes, [-100]);
 });
+
+test("deposit/cash conserve credits plus coins, including triple rules and coin balances above 999", () => {
+  for (const factor of [1, 2, 3]) {
+    const io = memory(19);
+    const b = ledger(io),
+      s = b.load();
+    s.coins = 998;
+    const mix = structuredClone(s);
+    assert.ok(step(mix, "start:0"));
+    mix.rules = factor === 3 ? ["triple"] : factor === 2 ? ["double"] : [];
+    b.commit(s, mix);
+    const bought = b.exchange(mix, "deposit");
+    assert.equal(bought.coins, 1003);
+    assert.equal(io.money, 14);
+    assert.deepEqual(bought.rules, mix.rules);
+    assert.deepEqual(bought.offer, mix.offer);
+    assert.equal(bought.seed, mix.seed);
+    assert.equal(walletTotal(), 1017);
+    function walletTotal() {
+      return ledger(io).load().coins + io.money;
+    }
+    const paid = b.exchange(bought, "cash");
+    assert.equal(paid.coins, 953);
+    assert.equal(io.money, 64);
+    assert.equal(walletTotal(), 1017);
+    assert.deepEqual(io.changes, [-5, 50]);
+    assert.throws(() => b.exchange(paid, "cashAll"));
+    assert.throws(() => b.exchange(paid, "cash:500"));
+    assert.deepEqual(io.changes, [-5, 50]);
+  }
+});
+
+test("no second conversion on a stale table, foreign slot, unresolved crash or held mug", () => {
+  const io = memory(5),
+    { b, s } = table(io, 0);
+  const old = ledger(io),
+    a = old.load();
+  const held = structuredClone(s);
+  assert.ok(step(held, "pickup:1"));
+  assert.throws(() => b.exchange(held, "deposit"));
+  const paid = b.exchange(s, "deposit");
+  assert.throws(() => old.exchange(a, "cash"));
+  assert.throws(() => b.exchange(paid, "deposit"), /信用点不足/);
+  assert.deepEqual(io.changes, [-5]);
+  const store = io.write;
+  io.write = () => false;
+  assert.throws(() => b.exchange(paid, "cash"), /保存失败/);
+  io.write = store;
+  assert.deepEqual(io.changes, [-5]);
+  io.flush = () => {
+    throw Error("lost flush");
+  };
+  assert.throws(() => b.exchange(paid, "cash"), /lost flush/);
+  assert.ok(b.hasPending());
+  const original = io.slot;
+  io.slot = "other";
+  io.flush = () => io.rev++;
+  assert.throws(() => ledger(io).load(), /待核对/);
+  io.slot = original;
+  const once = ledger(io).load();
+  assert.equal(once.coins, Math.max(0, paid.coins - 50));
+  assert.deepEqual(ledger(io).load(), once);
+  assert.deepEqual(io.changes, [-5, Math.min(50, paid.coins)]);
+});
+
+test("an interrupted deposit replays once only on its original balance and revision", () => {
+  for (const changed of [true, false]) {
+    const io = memory(17),
+      { b, s } = table(io, 0);
+    const change = io.change;
+    io.change = () => {
+      throw Error("power failure");
+    };
+    assert.throws(() => b.exchange(s, "deposit"), /power failure/);
+    assert.equal(io.money, 17);
+    io.change = change;
+    if (changed) {
+      io.rev++;
+      assert.throws(() => ledger(io).load(), /待核对/);
+      assert.equal(io.money, 17);
+    } else {
+      for (let i = 0; i < 3; i++) assert.equal(ledger(io).load().coins, s.coins + 5);
+      assert.equal(io.money, 12);
+      assert.deepEqual(io.changes, [-5]);
+    }
+  }
+});

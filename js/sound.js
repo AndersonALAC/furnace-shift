@@ -63,7 +63,7 @@ function playlist(list, random = Math.random) {
 const setting = (v) => (Number.isFinite(v) ? clamp(v / 100) : 1);
 export function barAudio(r, part, api, show) {
   const { find, valid, prop, call, asset, log } = api;
-  const play = musicLists(show.music),
+  const play = show.music.length ? musicLists(show.music) : { round: [], bar: [] },
     pick = { round: playlist(play.round, api.random), bar: playlist(play.bar, api.random) };
   const safe = (fn) => {
     try {
@@ -87,6 +87,11 @@ export function barAudio(r, part, api, show) {
   // Menu and dance floor share one shuffled bag. A TALK is a single take,
   // independent of phase, file suffix or neighbouring recordings.
   const greeting = playlist(show.groups?.talk ?? []);
+  const arrival = show.groups?.greet?.length
+    ? playlist(show.groups.greet, api.random)
+    : show.groups?.welcome?.length
+      ? playlist(show.groups.welcome, api.random)
+      : greeting;
   const cancel = playlist(show.groups?.cancel ?? []);
   // The local theme can tag independent win and invite lines explicitly.
   const victory = playlist(show.groups?.victory ?? []);
@@ -99,6 +104,7 @@ export function barAudio(r, part, api, show) {
     fx = null,
     voicePriority = -1,
     lineClip = null,
+    greetingInProgress = false,
     transmission = null,
     pausedVoiceAt = 0,
     voiceAt = 0,
@@ -164,6 +170,7 @@ export function barAudio(r, part, api, show) {
       if (voiceGain === 0) finishLine(voice);
       lineClip = transmission = null;
       voice = null;
+      greetingInProgress = false;
       voicePriority = -1;
     }
     if (fx && !effectGain) finishLine(fx);
@@ -171,6 +178,7 @@ export function barAudio(r, part, api, show) {
     const line = sample.voice;
     if (
       line &&
+      !greetingInProgress &&
       (line.priority > voicePriority ||
         !voice ||
         (line.priority === voicePriority && line.priority >= 2 && now - voiceAt > 850)) &&
@@ -340,6 +348,7 @@ export function barAudio(r, part, api, show) {
   }
   function music(s, m, now) {
     const next = m.booking ? "bar" : "round";
+    if (!play[next].length) return;
     if (mode !== next) {
       mode = next;
       song = null;
@@ -440,6 +449,7 @@ export function barAudio(r, part, api, show) {
     if (!finishSpeech || frozen) {
       finishLine(voice);
       voice = lineClip = transmission = null;
+      greetingInProgress = false;
       voicePriority = -1;
     }
     finishLine(fx);
@@ -458,7 +468,7 @@ export function barAudio(r, part, api, show) {
     stop,
     catalog(now, m) {
       options(now);
-      regular.update(now, !streamer && !m.muted);
+      if (play.bar.length) regular.update(now, !streamer && !m.muted);
     },
     restoreCatalog: regular.clear,
     get line() {
@@ -490,26 +500,31 @@ export function barAudio(r, part, api, show) {
         const next = serviceLines.shift();
         const floor = next === "floor";
         const clip =
-          next === "victory"
-            ? victory()
-            : next === "invite"
-              ? invite()
-              : next === "talk" || floor
-                ? greeting()
-                : next === "cancel"
-                  ? cancel()
-                  : next === "serve"
-                    ? answers[reply()]?.()
-                    : null;
+          next === "greet"
+            ? arrival()
+            : next === "victory"
+              ? victory()
+              : next === "invite"
+                ? invite()
+                : next === "talk" || floor
+                  ? greeting()
+                  : next === "cancel"
+                    ? cancel()
+                    : next === "serve"
+                      ? answers[reply()]?.()
+                      : null;
         if (!clip) return;
         lines({ voice: { clip, priority: 2 } }, now);
+        greetingInProgress = !!voice && next === "greet";
         if (voice)
           log(
-            (floor
-              ? "舞池 talk"
-              : next === "victory" || next === "invite"
-                ? "酒局 " + next
-                : "普通点酒 " + next) +
+            (next === "greet"
+              ? "入场招呼"
+              : floor
+                ? "舞池 talk"
+                : next === "victory" || next === "invite"
+                  ? "酒局 " + next
+                  : "普通点酒 " + next) +
               " " +
               clip.name,
           );

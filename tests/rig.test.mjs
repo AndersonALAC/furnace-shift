@@ -219,3 +219,34 @@ test("holding the fire button before pickup must not immediately drink in co-op"
   grip.update(360, false);
   assert.equal(grip.current().full, false);
 });
+
+test("one primary fire edge per card click, including menus and custom bindings in solo and co-op", () => {
+  for (const [role, shared] of [
+    [3, false],
+    [3, true],
+    [2, true],
+  ]) {
+    const { r, api, keys } = rig(role, shared);
+    const input = localDrinks(r, api);
+    let now = 0;
+    const fire = (menu = false) => {
+      input.update((now += 20), menu, true);
+      return input.clicked();
+    };
+    keys.add("U");
+    assert.equal(fire(), false);
+    keys.clear();
+    keys.add("F");
+    assert.equal(fire(true), false);
+    assert.equal(fire(), false, "closing the menu with the button down is not a click");
+    keys.clear();
+    fire();
+    keys.add("F");
+    assert.equal(fire(), true);
+    for (let i = 0; i < 45; i++) assert.equal(fire(), false);
+    keys.clear();
+    fire();
+    keys.add("F");
+    assert.equal(fire(), true);
+  }
+});

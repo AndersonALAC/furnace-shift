@@ -128,6 +128,7 @@ export function trick(hand, forced) {
 const roleName = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const voiceId = /^[A-Za-z0-9_-]{1,64}$/;
 function audioList(data, slots, tag) {
+  if (Array.isArray(data) && data.length === 0) return [];
   if (!Array.isArray(data) || data.length !== slots.length) throw Error("audio count");
   const seen = new Set();
   return data.map((item, i) => {
@@ -166,10 +167,17 @@ export function parseShow(raw) {
     const d = JSON.parse(raw);
     if (d?.version !== 2 || !d.clips || Array.isArray(d.clips)) return null;
     const entries = Object.entries(d.clips);
-    if (entries.length !== acts.length) return null;
+    if (d.fallbackClip !== undefined && !acts.includes(d.fallbackClip)) return null;
+    if (!entries.length || entries.length > acts.length) return null;
     const clips = Object.create(null);
     for (const [name, frames] of entries) {
-      if (!acts.includes(name) || clips[name] || !Array.isArray(frames) || frames.length < 1 || frames.length > 240)
+      if (
+        !acts.includes(name) ||
+        clips[name] ||
+        !Array.isArray(frames) ||
+        frames.length < 1 ||
+        frames.length > 240
+      )
         return null;
       let ms = 0,
         prev = -1;
@@ -189,7 +197,9 @@ export function parseShow(raw) {
       });
       clips[name] = { steps, ms };
     }
-    if (!acts.every((name) => clips[name])) return null;
+    const missing = new Set(acts.filter((name) => !clips[name]));
+    if (missing.size && !clips[d.fallbackClip]) return null;
+    for (const name of missing) clips[name] = clips[d.fallbackClip];
     if (!Array.isArray(d.voices)) return null;
     const groups = Object.create(null),
       voices = [],
@@ -216,9 +226,7 @@ export function parseShow(raw) {
         return null;
       if (
         speech != null &&
-        (typeof speech !== "string" ||
-          !/^[012]+$/.test(speech) ||
-          Math.abs(speech.length * 80 - ms) > 80)
+        (typeof speech !== "string" || !/^[012]+$/.test(speech) || Math.abs(speech.length * 80 - ms) > 80)
       )
         return null;
       seen.add(name);
@@ -229,7 +237,17 @@ export function parseShow(raw) {
     const effects = audioList(d.effects, effectRoles, "X");
     const music = audioList(d.music, musicIds, "M");
     const lips = lipMap(clips, d.lipRoles);
-    return { clips, groups, effects, music, voices, lips, stand: d.stand === true };
+    return {
+      clips,
+      groups,
+      effects,
+      music,
+      voices,
+      lips,
+      missing,
+      stand: d.stand === true,
+      radio: d.radio !== false,
+    };
   } catch {
     return null;
   }
@@ -510,7 +528,7 @@ export function performer(show, random = Math.random) {
         if (v && (!voice || voice.priority <= priority)) voice = v;
       }
       function cut(name, span = 1300) {
-        overlay = { name, start: now, span };
+        if (!show.missing?.has(name)) overlay = { name, start: now, span };
       }
       if (s.phase === "draw" && s.drawn.length) {
         const stamp = s.roundId + "/" + s.turn + "/" + s.draws;
@@ -520,7 +538,7 @@ export function performer(show, random = Math.random) {
       if (event === "resume") speak("resume", 3);
       if (event === "mute" || event === "theme") speak("settings", 2);
       if (event === "back") speak("cancel", 2);
-      if (event.startsWith("quote:")) speak("confirm", 2);
+      if (["deposit", "cash", "cashAll"].includes(event)) speak("confirm", 2);
       if (event === "order") {
         skill = "order";
         skillUntil = now + 950;
@@ -546,7 +564,7 @@ export function performer(show, random = Math.random) {
         selectionSpoken = false;
       }
       if (event) {
-        const portrait = event.startsWith("quote:")
+        const portrait = ["deposit", "cash", "cashAll"].includes(event)
           ? 5
           : event === "back"
             ? 6
@@ -613,7 +631,8 @@ export function performer(show, random = Math.random) {
           speak("rival-" + (b ? draw("pair-" + a + "-" + b, [a, b, "combo"]) : a), 3);
         }
         if (mode === "accept") {
-          overlay = { name: "RULE_CUTIN", start: now + 680, span: 1050 };
+          if (!show.missing?.has("RULE_CUTIN"))
+            overlay = { name: "RULE_CUTIN", start: now + 680, span: 1050 };
           speak("confirm", 2);
         }
         if (mode === "cheers") {

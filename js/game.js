@@ -49,18 +49,22 @@ export const returnsFor = (s, outcome, balance = s.stake) => {
 export const terminal = (s) => ["loss", "win"].includes(s.outcome);
 export const open = (s) => s.phase !== "dock" && s.phase !== "result";
 export const targetable = (s, i) => aimable(s, i) && s.target < 0;
-// Totals settle from the private roll. Only an inspection or a card that
-// explicitly identifies the drink grants knowledge of the glass.
-export const visible = (s, i) => !!s.cups[i]?.known;
-export const label = (s, i) => (visible(s, i) ? String(s.cups[i].value * factor(s)) : "?");
+// The preview reads the public offer. Do not populate the private deal until
+// lock, or reopening the bar could reroll the table or award coins twice.
+export function tableCup(s, i) {
+  const id = s.offer[i];
+  return s.phase === "mix" && id ? { id, value: alcohol(s, id), known: true } : s.cups[i];
+}
+export const visible = (s, i) => !!tableCup(s, i)?.known;
+export const label = (s, i) => (visible(s, i) ? String(tableCup(s, i).value * factor(s)) : "?");
 export const physical = (s, i) =>
-  ["pour", "play", "coin", "second", "held", "reveal"].includes(s.phase) &&
-  s.cups[i] &&
+  ["mix", "pour", "play", "coin", "second", "held", "reveal"].includes(s.phase) &&
+  !!tableCup(s, i) &&
   s.broken !== i &&
   s.selected !== i &&
   !s.taken.includes(i) &&
   !s.report?.rival.includes(i);
-export const shell = (s, i) => (s.cups[i]?.known ? s.cups[i].id : "unknown");
+export const shell = (s, i) => (visible(s, i) ? tableCup(s, i).id : "unknown");
 export const canRefresh = (s, kind) =>
   kind === "order"
     ? s.phase === "mix" && s.coins >= mixtureCost(s)

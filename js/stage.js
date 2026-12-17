@@ -2,7 +2,7 @@
 import { counter, privateSet } from "./counter.js";
 import { open } from "./game.js";
 import { barService, barWeight } from "./service.js";
-import { guestCenter, facePlayer } from "./controls.js";
+import { guestCenter, facePlayer, inPlayArea } from "./controls.js";
 import { parseTheme, preferences, custom, director, resident } from "./guest.js";
 import { performer, parseShow, mouthPose } from "./show.js";
 import { barAudio } from "./sound.js";
@@ -28,7 +28,7 @@ export function makeStage(r, part, api) {
   const score = counter(r, api, duel);
   const subtitles = show?.stand ? captions(read(path + "captions.zh-Hans.json"), show.voices) : null;
   const radio = subtitles?.size
-    ? radioPanel(r, api, subtitles, () => texture("radio") || texture("stand"), label)
+    ? radioPanel(r, api, subtitles, () => (show.radio && texture("radio")) || texture("stand"), label)
     : null;
   if (subtitles) log("本机主题无线电字幕 " + subtitles.size + "/" + show.voices.length);
   const service = show?.stand ? barService(r, api) : null;
@@ -332,7 +332,7 @@ export function makeStage(r, part, api) {
           const weight = barWeight(r.pos, eye);
           lighting(weight > 0, weight);
         }
-        if (persistent && standing && !idle) stop(true);
+        if (persistent && standing && !idle) stop(true, true);
         const order = persistent ? service.poll(now, eye, !!audio?.speaking || !!announcement) : "";
         const serviceCue = announcement || order;
         announcement = "";
@@ -361,7 +361,8 @@ export function makeStage(r, part, api) {
             audio?.line,
             radioDistance(r.pos, eye, idle),
             now,
-            !!r.meta.muted || !!r.meta.menu || !!r.meta.error || !audio,
+            !!r.meta.muted || !!r.meta.error || !audio,
+            inPlayArea(r.pos, eye),
           );
         if (sample === undefined) return;
         if (!sample) {

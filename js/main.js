@@ -6,6 +6,8 @@ import { barHud } from "./hud.js";
 import { makeStage } from "./stage.js";
 import { initial, names, physical, shell } from "./game.js";
 import { BEERS } from "./balance.js";
+import { exchangeError, transfer, walletDelta, bankOpen } from "./exchange.js";
+import { shuffleMs, shufflePose, surfaceHeight } from "./shuffle.js";
 import { ledger, profileKeys } from "./ledger.js";
 import {
   cardCount,
@@ -23,7 +25,18 @@ import {
   cupTipPose,
 } from "./controls.js";
 import { menu } from "./menu.js";
-import { panel, active, cards, transition, intent, timer, freeze, resume, coinFace } from "./session.js";
+import {
+  panel,
+  active,
+  cards,
+  transition,
+  intent,
+  clicks,
+  timer,
+  freeze,
+  resume,
+  coinFace,
+} from "./session.js";
 import { display, tag, face, tip } from "./screen.js";
 const safe = (f, d = null) => {
   try {
@@ -297,8 +310,8 @@ function setup(lib, pc, bar, pawn, viewport) {
   if (!Number.isFinite(origin?.Z)) return;
   const pos = { X: origin.X - 10.39, Y: origin.Y - 28.25, Z: origin.Z + 93.45 };
   const cls = asset("/Game/FurnaceShift/BP_BarScore", "BlueprintGeneratedClass");
-  const glass = asset(mugPath + "BP_BarGlass_OilyOafBrew", "BlueprintGeneratedClass");
-  const held = asset(mugPath + "ITM_BarGlass_Item_OilyOafBrew", "BlueprintGeneratedClass");
+  const glass = asset(mugPath + BEERS.unknown.glass, "BlueprintGeneratedClass");
+  const held = asset(mugPath + BEERS.unknown.held, "BlueprintGeneratedClass");
   const instant = find("/Script/FSD.InstantUsable");
   const use = prop(pawn, "UseComponentNew"),
     inv = prop(pawn, "InventoryComponent"),
@@ -356,6 +369,13 @@ function setup(lib, pc, bar, pawn, viewport) {
     if (!valid(c)) throw Error("缺少组件 " + k);
     return c;
   };
+  // The stock tip jar belongs to the rig. Only suspend it locally during a
+  // solo game. A shared jar stays available to every other player.
+  r.jar = safe(() =>
+    (FindAllOf("BP_TipJarUsable_C") || []).find(
+      (u) => valid(u) && valid(call(u, "GetOwner")) && !name(u).startsWith("Default__"),
+    ),
+  );
   r.action = call(actor, "AddComponentByClass", instant, true, transform({ X: 0, Y: 0, Z: 0 }, false), false);
   SetProperty(r.action, "TurnOffAfterUse", true);
   // CharacterUseComponent sorts smaller values first. BarUsable is 0,
@@ -502,8 +522,8 @@ function presentHand(r, eye, look, now) {
       r,
       cardCount,
       r.tip,
-      m.focus.startsWith("cup:") && game.phase === "play"
-        ? cupTipPose(plane, r.poses, look)
+      m.focus.startsWith("cup:") && ["mix", "play"].includes(game.phase)
+        ? cupTipPose(plane, r.poses, look, game.phase === "mix")
         : index < 0
           ? { ...tipPose(plane, null, look), center: plane.point(0, 17.7, 9), scale: plane.scale * 1.23 }
           : tipPose(plane, r.poses[index], look),
@@ -513,7 +533,7 @@ function presentHand(r, eye, look, now) {
 }
 function refresh(r) {
   r.hand = cards(game, r.meta);
-  const tags = active(game, r.meta) && ["play", "coin", "second", "held"].includes(game.phase);
+  const tags = active(game, r.meta) && ["mix", "play", "coin", "second", "held"].includes(game.phase);
   for (let i = 0; i < 3; i++)
     show(
       r,
@@ -533,6 +553,16 @@ function refresh(r) {
   r.dirty = false;
 }
 function setOrders(r, lock) {
+  if (valid(r.jar)) {
+    const lockJar = lock && r.atTable && !r.meta.booking;
+    if (lockJar && prop(r.jar, "Usable") === true) {
+      call(r.jar, "SetCanUse", false);
+      r.jarLocked = true;
+    } else if (r.jarLocked && !lockJar) {
+      call(r.jar, "SetCanUse", true);
+      r.jarLocked = false;
+    }
+  }
   if (!lock) {
     // Never reopen a terminal another system had already disabled.
     if (r.locked && valid(r.orders)) call(r.orders, "SetCanUse", true);
@@ -578,10 +608,9 @@ function discard(r, i) {
 function clearCups(r) {
   for (let i = 0; i < 3; i++) discard(r, i);
 }
-function serve(r, i) {
+function serve(r, i, id = shell(game, i)) {
   const tr = transform({ ...r.pos, X: r.pos.X + padCenters[i] });
-  const id = shell(game, i),
-    style = BEERS[id];
+  const style = BEERS[id];
   // Every unknown cup has the same glass AND held-item class. Reveal
   // swaps the two soft references on our own 0-alcohol, 0-credit recipe.
   const glass = id === "unknown" ? r.glass : asset(mugPath + style.glass, "BlueprintGeneratedClass");
@@ -604,8 +633,39 @@ function serve(r, i) {
   if (!valid(slot.use)) throw Error("酒杯不能交互");
   call(slot.actor, "OnRep_DrinkableData");
   call(slot.actor, "Fill");
-  if (r.multi) call(slot.actor, "SetActorEnableCollision", false);
+  if (r.multi || game.phase !== "play") call(slot.actor, "SetActorEnableCollision", false);
   call(slot.use, "SetCanUse", false);
+}
+function positionCup(r, i, pose) {
+  const actor = r.cups[i]?.actor;
+  if (!valid(actor)) return;
+  call(
+    actor,
+    "K2_SetActorLocationAndRotation",
+    { X: r.pos.X + pose.x, Y: r.pos.Y - pose.y, Z: r.pos.Z + pose.z },
+    { Pitch: 0, Yaw: pose.yaw, Roll: pose.roll },
+    false,
+    {},
+    true,
+  );
+}
+function animateCups(r, now) {
+  if (game.phase === "mix" && r.riseAt) {
+    const age = now - r.riseAt;
+    for (let i = 0; i < 3; i++)
+      positionCup(r, i, { x: padCenters[i], y: 0, z: surfaceHeight(age - 55 * i), yaw: -90, roll: 0 });
+    if (age >= 530) r.riseAt = 0;
+  }
+  if (game.phase !== "pour") return;
+  const elapsed = shuffleMs - Math.max(0, r.meta.due - now);
+  for (let i = 0; i < 3; i++) {
+    const pose = shufflePose(i, elapsed, r.reverse);
+    if (pose.concealed && r.cups[i]?.id !== "unknown") {
+      discard(r, i);
+      serve(r, i, "unknown");
+    }
+    positionCup(r, i, pose);
+  }
 }
 function syncCups(r) {
   for (let i = 0; i < 3; i++) {
@@ -630,8 +690,12 @@ function pour(r) {
     r.motion = { instance, montage };
     r.meta.due = Math.max(r.meta.due, Date.now() + Math.round(1000 * duration));
   }
-  for (let i = 0; i < 3; i++) serve(r, i);
-  log(r.stage?.permanent ? "本机主题摆杯" : "注杯动画 " + duration);
+  r.reverse = (game.turn + game.roundId) % 2 === 0;
+  r.riseAt = 0;
+  for (let i = 0; i < 3; i++) {
+    if (!valid(r.cups[i]?.actor)) serve(r, i, game.offer[i]);
+    call(r.cups[i].actor, "SetActorEnableCollision", false);
+  }
 }
 function finishPour(r) {
   const motion = r.motion;
@@ -675,6 +739,29 @@ function removeBoard(unloading = false) {
   if (!unloading && valid(r.actor)) safe(() => call(r.actor, "K2_DestroyActor"));
   for (const d of r.recipes) if (valid(d)) safe(() => d.RemoveFromRoot());
 }
+function exchange(r, id, now) {
+  const m = r.meta;
+  if (m.menu || m.error || m.alert || m.paused || (!m.booking && !bankOpen(game))) return false;
+  const credits = safe(() => r.book.balance());
+  const reason = exchangeError(game, id, credits);
+  const delta = walletDelta(game, id);
+  clearFocus(r);
+  if (reason) m.receipt = reason;
+  else {
+    try {
+      game = r.book.exchange(game, id);
+      m.credits = credits + delta;
+      m.receipt = delta > 0 ? "已取出 " + delta + " 信用点" : "已兑换 " + -delta + " 枚硬币";
+      r.stage?.notify(id, now, game);
+    } catch (e) {
+      bookError(r, e);
+      return false;
+    }
+  }
+  m.receiptUntil = now + 1600;
+  r.dirty = true;
+  return !reason;
+}
 function move(r, id, now) {
   const m = r.meta,
     prior = game.phase;
@@ -683,6 +770,7 @@ function move(r, id, now) {
     return true;
   }
   if (!r.book) return false;
+  if (transfer(id)) return exchange(r, id, now);
   const draft = JSON.parse(JSON.stringify(game)),
     ui = { ...m };
   if (id === "book") ui.credits = safe(() => r.book.balance());
@@ -709,9 +797,9 @@ function move(r, id, now) {
   Object.assign(m, ui);
   m.suppressedTip = cardPlayed && m.focus.startsWith("card:") ? m.focus : "";
   if (prior !== game.phase || cardPlayed || id.startsWith("discard:") || id === "resume") r.lifts = [];
-  r.stage?.notify(cardPlayed ? "use" : id, now, game);
+  if (!id.startsWith("arm:") && id !== "disarm") r.stage?.notify(cardPlayed ? "use" : id, now, game);
   clearFocus(r);
-  if (id === "ready") r.motion = null;
+  if (id === "ready") finishPour(r);
   if (prior === "reveal" && game.phase === "draw" && id === "next") r.hud.show(game, now);
   if (prior === "draw" && game.phase !== "draw") r.hud.reset();
   if (game.phase === "held") {
@@ -723,7 +811,16 @@ function move(r, id, now) {
   if ((prior === "reveal" && game.phase !== "reveal") || (prior === "second" && game.phase === "play"))
     dropOwn(r);
   if (game.phase === "pour") pour(r);
-  else syncCups(r);
+  else {
+    syncCups(r);
+    if (game.phase === "mix" && (prior !== "mix" || id === "order" || id === "resume")) r.riseAt = now;
+    if (id === "ready") {
+      for (let i = 0; i < 3; i++) {
+        positionCup(r, i, { x: padCenters[i], y: 0, z: 0, yaw: -90, roll: 0 });
+        call(r.cups[i].actor, "SetActorEnableCollision", !r.multi);
+      }
+    }
+  }
   if (prior === "reveal" && id === "next" && game.phase === "result" && game.outcome === "loss") {
     suspend(r, now);
     r.recovery.begin(now);
@@ -876,10 +973,13 @@ function update() {
   }
   const menu = prop(r.pc, "bShowMouseCursor") === true || valid(prop(r.pc, "ActiveScreen"));
   if (menu !== m.menu) {
-    if (menu) r.menuAt = now;
-    else {
+    if (menu) {
+      r.menuAt = now;
+      m.armed = -1;
+    } else {
       if (m.due) m.due += now - r.menuAt;
       if (r.dropAt) r.dropAt += now - r.menuAt;
+      if (r.riseAt) r.riseAt += now - r.menuAt;
     }
     m.menu = menu;
     r.checkAt = 0;
@@ -893,13 +993,14 @@ function update() {
       // Guests can arrive or leave after the pour. Keep the existing glasses
       // and switch only those still on the counter, never a mug in hand.
       for (const cup of r.cups)
-        if (cup && valid(cup.actor)) call(cup.actor, "SetActorEnableCollision", !shared);
+        if (cup && valid(cup.actor))
+          call(cup.actor, "SetActorEnableCollision", !shared && game.phase === "play");
       r.multi = shared;
     }
     r.busy = call(r.bar, "HasUnclaimedDrinkables") === true;
     r.checkAt = now + 420;
   }
-  const useKey = r.drinks.update(now, menu);
+  const useKey = r.drinks.update(now, menu, active(game, m) && r.near);
   const pressed = (used || useKey) && r.bound?.component === r.action ? r.bound.id : "";
   const item = carried(r);
   if (active(game, m) && !menu) checkDrink(r, item, now);
@@ -922,6 +1023,10 @@ function update() {
     clearFocus(r);
     if (pressed !== "bar-guard" && !menu && !m.alert && view.focus === m.focus) move(r, pressed, now);
   }
+  if (m.receiptUntil && now >= m.receiptUntil) {
+    m.receiptUntil = 0;
+    r.dirty = true;
+  }
   const blockedBoard = !!m.alert && !menu && view.focus === "board";
   if (!!m.boardAlert !== blockedBoard) {
     m.boardAlert = blockedBoard;
@@ -934,8 +1039,12 @@ function update() {
   const aimed = menu || m.alert ? "" : view.focus;
   if (aimed !== m.focus) {
     m.focus = aimed;
+    if (["jar", "till"].includes(aimed) && active(game, m)) m.credits = safe(() => r.book.balance());
     m.suppressedTip = "";
     r.dirty = true;
+  }
+  if (r.drinks.clicked() && !pressed && !item.foreign && item.i < 0 && r.near) {
+    for (const action of clicks(game, m, m.focus, r.hand)) if (!move(r, action, now)) break;
   }
   if (game.phase === "coin" && !menu) {
     const side = coinFace(game, m, now);
@@ -944,6 +1053,7 @@ function update() {
       r.dirty = true;
     }
   }
+  if (!menu && active(game, m)) animateCups(r, now);
   const auto = timer(game, m, now);
   if (auto) move(r, auto, now);
   let want = r.near && !r.recovery.sample(now) ? intent(game, m, m.focus, r.hand, r.layout.links) : null;
@@ -955,7 +1065,8 @@ function update() {
     // Shadow it on *this player's* use component, without toggling anyone
     // else's ability to order. A real table target always takes precedence.
     const blocked = r.bound?.id === "bar-guard";
-    if (blocked || name(safe(() => call(r.use, "GetHoveringUsable"))) === name(r.orders))
+    const hovering = name(safe(() => call(r.use, "GetHoveringUsable")));
+    if (blocked || hovering === name(r.orders) || (!m.booking && valid(r.jar) && hovering === name(r.jar)))
       want = ["bar-guard", ""];
   }
   focus(r, want);

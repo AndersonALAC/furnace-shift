@@ -1,6 +1,8 @@
 // Bar-local centimetres. X goes right, Y goes into the bar, Z goes up.
 export const padCenters = [-75, -25, 25];
 export const boardCenter = [82, 12, 34];
+export const tillBase = [73, -7, 0];
+export const jarCenter = [-159, -1, 13];
 export const guestCenter = [-5, 57, 41];
 export const cardCount = 6,
   cardWidth = 16.4,
@@ -121,12 +123,14 @@ export function animateFan(progress, focus, elapsed) {
 }
 // A checked glass needs an unobstructed silhouette, even at an end seat.
 // Keep the note outside the fan on the side facing the selected glass.
-export function cupTipPose(plane, poses, look) {
+export function cupTipPose(plane, poses, look, preview = false) {
   const yaw = look.Yaw + 90;
   const direction = Math.sin((yaw - plane.yaw) * rad) < 0 ? -1 : 1;
-  const edge = poses[0]?.halfSpan ?? 0;
+  // The offer buttons occupy 29 units either side of center. A preview
+  // note is 40 units wide, so keep its center at least 54 units out.
+  const offset = preview ? 54 : (poses[0]?.halfSpan ?? 0) + 34;
   return {
-    center: plane.point(direction * (edge + 34), 7, 7),
+    center: plane.point(direction * offset, 7, 7),
     pitch: -look.Pitch,
     yaw,
     roll: 0,
@@ -187,6 +191,18 @@ export function sight(bar, eye, look, visible = [], poses, previous = "", layout
     focus = label;
   }
   const a = 24 * rad;
+  // Keep the lower lip of the coin drawer separate from the scoreboard.
+  const [tx, ty] = tillBase;
+  hit(
+    "till",
+    [tx - 4 * Math.sin(a), ty - 4 * Math.cos(a), 7],
+    [-Math.sin(a), -Math.cos(a), 0],
+    [Math.cos(a), -Math.sin(a), 0],
+    [0, 0, 1],
+    32,
+    16,
+  );
+  hit("jar", jarCenter, [0, -1, 0], [1, 0, 0], [0, 0, 1], 44, 32);
   hit(
     "board",
     boardCenter,

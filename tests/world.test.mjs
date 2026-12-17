@@ -256,10 +256,14 @@ test("native order ownership, held cups, card targeting, interruptions and map t
           return pc;
         case "GetHoveringUsable":
           return armed || orders;
+        case "K2_SetActorLocationAndRotation":
+          o.loc = args[0];
+          return true;
         case "SetActorEnableCollision":
           o.collides = args[0];
           return;
         case "IsInputKeyDown":
+          return o.fire === true && args[0].KeyName === "LeftMouseButton";
         case "WasInputKeyJustPressed":
           return false;
         case "IsLocallyControlled":
@@ -503,23 +507,33 @@ test("native order ownership, held cups, card targeting, interruptions and map t
   };
   const latest = () =>
     [...saved.values()].map((t) => JSON.parse(JSON.parse(t).body)).sort((a, b) => b.seq - a.seq)[0].state;
-  e("选择练习或押金");
+  const till = () => point(73, -7, 7);
+  till();
+  e("取币 · 主题与连战设置");
   gap();
   assert.equal(orders.Usable, false);
-  const menuAim = (x, y) => {
+  const menuAim = (x, y, strip = false) => {
     assert.ok(board.DuelMenu.visible);
     const p = handPlane({ X: 0, Y: 0, Z: 0 }, eye),
-      pose = menuPose(p);
+      pose = menuPose(p, strip);
     point(
       ...pose.center.map((v, i) => v + (pose.scale * (p.right[i] * (x - 940) + p.up[i] * (410 - y))) / 20),
     );
   };
-  const button = (x, y, label) => {
-    menuAim(x, y);
+  const button = (x, y, label, strip = false) => {
+    menuAim(x, y, strip);
     assert.ok(armed === action, String(armed?.GetName()) + " / " + text(12));
     e(label || action.text);
   };
-  const lock = () => button(1330, 704, "确认酒单并倒酒");
+  const lock = () => button(1200, 222, "决定并洗杯", true);
+  const click = () => {
+    pc.fire = true;
+    tick(45);
+    tick(65);
+    tick(45);
+    pc.fire = false;
+    tick(45);
+  };
   const unknown = () => {
     assert.equal(glasses.size, 3);
     for (const mug of glasses) assert.ok(mug.klass.includes(BEERS.unknown.glass));
@@ -533,8 +547,7 @@ test("native order ownership, held cups, card targeting, interruptions and map t
   assert.ok(Number.isFinite(board.Guest.angle.Yaw));
   assert.equal(saved.size, 0);
   assert.equal(charges.length, 0);
-  button(700, 321, "100 信用点");
-  assert.match(text(12), /确认押注/);
+  assert.doesNotMatch(text(12), /押注|押金|免费练习/);
   assert.deepEqual(charges, []);
   far();
   assert.ok(orders.Usable);
@@ -543,22 +556,24 @@ test("native order ownership, held cups, card targeting, interruptions and map t
   assert.equal(bar.BartenderMesh.visible, true);
   close();
   boardAim();
-  e("选择练习或押金");
-  button(260, 338, "免费练习");
+  e("开始酒局");
   assert.equal(pours, 0);
-  assert.equal(glasses.size, 0);
+  assert.equal(glasses.size, 3);
+  assert.ok([...glasses].every((g) => !g.use.Usable && !g.collides));
+  assert.deepEqual(latest().cups, []);
   assert.equal(latest().phase, "mix");
-  assert.match(text(12), /选择酒单/);
+  assert.match(text(12), /重抽.*决定/);
   for (let i = 0; i < 6; i++) assert.equal(board["Card" + i].visible, false);
   const beforeOrder = latest();
-  button(390, 700);
+  button(620, 222, "重抽酒单", true);
   assert.equal(latest().changes, 1);
   assert.notEqual(latest().seed, beforeOrder.seed);
   assert.equal(pours, 0);
-  assert.equal(glasses.size, 0);
+  assert.equal(glasses.size, 3);
+  const prepared = fills;
   lock();
   assert.equal(pours, 1);
-  assert.equal(fills, 3);
+  assert.equal(fills, prepared, "raise the actual preview glasses until concealment");
   assert.equal(glasses.size, 3);
   // Even when Fill enables every cup early, only an actual play target should be armed.
   for (const c of glasses) c.use.Usable = true;
@@ -665,7 +680,7 @@ test("native order ownership, held cups, card targeting, interruptions and map t
   tick(2500);
   assert.equal(log.filter((l) => l.includes("consume")).length, 1);
   tick(4700);
-  assert.equal(glasses.size, 0, "the leftover glass is gone before another mix");
+  assert.equal(glasses.size, 3, "the next mix replaces the leftover glass");
   assert.equal(latest().phase, "mix");
   assert.equal(pours, 2);
   assert.equal(board.Card0.visible, false);
@@ -682,11 +697,17 @@ test("native order ownership, held cups, card targeting, interruptions and map t
   const original = latest(),
     drink = BEERS[original.cups[j].id];
   card(0);
-  e("使用查验");
+  assert.ok(!armed);
+  click();
+  assert.equal(latest().target, -1, "holding fire never confirms the first click");
+  assert.match(text(10), /左键选杯/);
+  click();
+  assert.equal(latest().target, 0);
   mug();
   assert.equal(glasses.size, 3);
   assert.equal(latest().played, 0);
-  e("对这杯使用查验");
+  assert.ok(!armed);
+  click();
   mug();
   assert.equal(latest().played, 1);
   assert.equal(latest().hand.length, original.hand.length - 1);
@@ -804,7 +825,8 @@ test("native order ownership, held cups, card targeting, interruptions and map t
           break;
         case "discard":
           card(0);
-          e(action.text);
+          click();
+          click();
           break;
         case "mix":
           lock();
@@ -823,24 +845,30 @@ test("native order ownership, held cups, card targeting, interruptions and map t
   assert.equal(charges.length, 0);
   assert.equal(glasses.size, 0);
   assert.equal(board.DuelMenu.visible, true);
-  button(700, 326, "100 信用点");
   assert.deepEqual(charges, []);
+  const priorCoins = latest().coins;
   boardAim();
-  e("确认押入 100 信用点");
-  assert.deepEqual(charges, [-100]);
+  e("继续连战");
   assert.equal(latest().phase, "mix");
-  assert.equal(glasses.size, 0);
+  assert.equal(glasses.size, 3);
+  point(-159, -1, 12);
+  e("5 信用点 → 5 枚硬币");
+  assert.deepEqual(charges, [-5]);
+  assert.equal(latest().coins, priorCoins + 5);
+  till();
+  const batch = Math.min(50, priorCoins + 5);
+  e("取出 " + batch + " 枚 → " + batch + " 信用点");
+  assert.equal(latest().coins, priorCoins + 5 - batch);
   finishBattle();
   assert.equal(latest().phase, "result");
-  assert.deepEqual(charges, [-100, latest().paid]);
-  assert.equal(wallet.credits, 900 + latest().paid);
+  assert.deepEqual(charges, [-5, batch]);
+  assert.equal(wallet.credits, 995 + batch);
   assert.ok(
     pulses.some((p) => p.pitch === 1.02 * 1.1) && pulses.some((p) => p.pitch === 0.96 * 1.1),
     JSON.stringify(pulses),
   );
   assert.ok(pulses.every((p) => p.source.includes("CleanUISingleG_")));
-  boardAim();
-  e("收起酒单");
+  button(1600, 690, "收起");
   gap();
   assert.equal(glasses.size, 0);
   assert.equal(orders.Usable, true);

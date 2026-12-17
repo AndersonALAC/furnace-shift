@@ -9,7 +9,7 @@ const beer = (name, label, glass, abv, card = "", held = glass) => ({
   card,
 });
 export const BEERS = {
-  unknown: beer("未知酒杯", "OilyOafBrew", "OilyOafBrew", 0),
+  unknown: beer("未知酒杯", "RandoWeisser", "RandoWeisser", 0),
   weak: beer("黑境金发女郎", "BlackreachBlonde", "BlackreachBlonde", 1),
   strong: beer("异虫射手", "GlyphidSlammer", "GlyphidSlammer", 5),
   water: beer("叶子情人特调", "LeafLoverSpecial", "LeafloversSpecial", -3),

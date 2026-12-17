@@ -18,6 +18,43 @@ export function captions(raw, voices) {
   return result;
 }
 
+// FSDLabelWidget reduces its own wrap width to ~160 when the original
+// string is wider than the slot. Break only the overhead copy, keeping the
+// radio caption and its clock intact. Prefer pauses, then balanced lines.
+export function shoutLayout(text) {
+  const chars = Array.from(text);
+  const widths = chars.map((ch) => (ch.charCodeAt(0) < 128 ? 0.64 : 1));
+  const pause = /[、，。！？…,.!?\s]/;
+  const rows = [];
+  let start = 0,
+    longest = 0;
+  while (start < chars.length) {
+    const left = widths.slice(start).reduce((a, b) => a + b, 0);
+    const ideal = left / Math.ceil(left / 14);
+    let best = Infinity,
+      end = start,
+      width = 0;
+    for (let i = start, n = 0; i < chars.length; i++) {
+      n += widths[i];
+      if (n > 14 && !pause.test(chars[i])) break;
+      const cost =
+        i === chars.length - 1
+          ? 0
+          : Math.abs(n - ideal) + (pause.test(chars[i]) ? 0 : 3) + (pause.test(chars[i + 1]) ? 6 : 0);
+      if (cost <= best) {
+        best = cost;
+        end = i + 1;
+        width = n;
+      }
+      if (n > 14) break;
+    }
+    longest = Math.max(longest, width);
+    rows.push(chars.slice(start, end).join("").trim());
+    start = end;
+  }
+  return { message: rows.join("\n"), width: Math.max(172, Math.ceil(23 * longest) + 18) };
+}
+
 export function radioDistance(bar, eye, standing) {
   const [x, y, z] = guestCenter;
   return Math.hypot(eye.X - bar.X - x, eye.Y - bar.Y + y, eye.Z - bar.Z - (standing ? -4.5 : z));
@@ -37,6 +74,73 @@ export function radioPanel(r, api, lines, portrait, label = "Guest") {
     failedLine = null,
     checkAt = 0,
     occupied = false;
+  // A private copy of DRG's player shout box is attached to the bartender.
+  // UE projects the screen-space component, including FOV and DPI changes.
+  // This never sends a player shout or edits the shared HUD.
+  const overhead = valid(r.actor) && prop(r.actor, "Shout");
+  let box = null,
+    bubbleLine = null,
+    bubbleError = null;
+  function hideBubble() {
+    if (!bubbleLine && !box) return;
+    if (valid(box)) {
+      try {
+        call(box, "SetVisibility", 1);
+      } catch {}
+    }
+    if (valid(overhead)) {
+      try {
+        call(overhead, "SetVisibility", false, false);
+      } catch {}
+      try {
+        call(overhead, "SetWidget", null);
+      } catch {}
+    }
+    box = bubbleLine = null;
+  }
+  function bubble(line, text) {
+    if (!line || !text || !valid(overhead) || line === bubbleError) {
+      hideBubble();
+      return;
+    }
+    if (line === bubbleLine && valid(box)) return;
+    try {
+      if (!valid(box)) {
+        const cls = asset("/Game/UI/MainOnscreenHUD/Subtitles/UI_ShoutBox", "WidgetBlueprintGeneratedClass");
+        box = call(find("/Script/UMG.Default__WidgetBlueprintLibrary"), "Create", r.pc, cls, r.pc);
+        if (!valid(box)) throw Error("无法创建喊话框");
+      }
+      const message = prop(box, "DATA_Message");
+      if (!valid(message)) throw Error("未找到喊话文本");
+      const layout = shoutLayout(text);
+      // The native slot is centered at a narrow 120 units. Size the text
+      // itself as well as its container before UE builds the Slate widget.
+      try {
+        const bounds = call(call(message, "GetParent"), "GetParent");
+        const width = layout.width;
+        if (valid(bounds)) call(bounds, "SetWidthOverride", width);
+        set(message, "MinDesiredWidth", width - 12);
+        set(message, "WrapTextAt", width - 12);
+        call(message, "SetAutoWrapText", true);
+      } catch {}
+      call(message, "SetText", layout.message);
+      call(prop(box, "DATA_Class"), "SetText", String(label).slice(0, 10) || "Guest");
+      const icon = prop(box, "CharacterIcon"),
+        image = portrait();
+      if (valid(icon)) {
+        if (valid(image)) call(icon, "SetBrushFromTexture", image, false);
+        call(icon, "SetVisibility", valid(image) ? 3 : 1);
+      }
+      if (!bubbleLine) call(overhead, "SetWidget", box);
+      call(box, "SetVisibility", 3);
+      call(overhead, "SetVisibility", true, false);
+      bubbleLine = line;
+    } catch (e) {
+      hideBubble();
+      bubbleError = line;
+      log("本句头顶字幕不可用，语音继续 " + e);
+    }
+  }
   function anchor(w) {
     const point = preview ? equipment : center;
     call(w, "SetAnchorsInViewport", { Minimum: point, Maximum: point });
@@ -83,6 +187,7 @@ export function radioPanel(r, api, lines, portrait, label = "Guest") {
     retiring = null;
   }
   function reset(now) {
+    hideBubble();
     close(now);
     remote = occupied = false;
     checkAt = lastEnd = 0;
@@ -150,12 +255,20 @@ export function radioPanel(r, api, lines, portrait, label = "Guest") {
     shown = line;
     lastEnd = 0;
   }
-  function update(line, dist, now, blocked = false) {
+  function update(line, dist, now, blocked = false, inRoom = undefined) {
     // A stale component across a viewport swap must not pin the text.
     // The audio clock already compensates for an explicitly paused duel.
     if (line && now - line.at >= line.clip.ms) line = null;
     if (line || panel || retiring) syncViewport();
     if (line !== failedLine) failedLine = null;
+    if (line !== bubbleError) bubbleError = null;
+    if (!blocked && !preview && inRoom && valid(overhead)) {
+      if (panel || retiring) close(now);
+      remote = false;
+      bubble(line, line && lines.get(line.clip.name));
+      return;
+    }
+    hideBubble();
     if (blocked || failedLine) {
       reset(now);
       return;
@@ -165,7 +278,7 @@ export function radioPanel(r, api, lines, portrait, label = "Guest") {
       if (retiring) return;
     }
     if (!lines.size) return;
-    remote = Number.isFinite(dist) && dist >= (remote ? 365 : 425);
+    remote = preview || (Number.isFinite(dist) && dist >= (remote ? 365 : 425));
     if (!remote) {
       if (shown) close(now);
       return;

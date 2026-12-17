@@ -257,6 +257,14 @@
         "phase": 999
       },
       {
+        "file": "voices/greet-0.wav",
+        "name": "greet-0",
+        "roles": [
+          "greet"
+        ],
+        "phase": 999
+      },
+      {
         "file": "voices/resume-0.wav",
         "name": "resume-0",
         "roles": [

@@ -38,7 +38,7 @@ try {
  if($SdkRoot){$env:UE_SDKS_ROOT=$SdkRoot}
  Invoke-ForgeTool 'compile' "$bin\DotNET\UnrealBuildTool.exe" @('FurnaceKitEditor','Win64','Development',"-Project=$proj",'-2022','-NoHotReload','-NoEngineChanges','-NoUBTMakefiles','-NoXGE','-MaxParallelActions=4')
 }finally{$env:UE_SDKS_ROOT=$old}
-$expected=@('BP_BarScore','InitSpacerig','M_Enamel','M_Guest','M_RoseBar','SM_Board','SM_Card','SC_ShiftMix','ATT_Counter','ATT_Floor') + @(0..5|ForEach-Object {"T_Guest_$_"})
+$expected=@('BP_BarScore','InitSpacerig','M_Enamel','M_Guest','M_RoseBar','SM_Board','SM_Card','SM_Till','SC_ShiftMix','ATT_Counter','ATT_Floor') + @(0..5|ForEach-Object {"T_Guest_$_"})
 $expected+=@('Guest','You','Lloyd','Amber','House','Rule','Redraw','Query' | ForEach-Object {"T_Ink_$_"}) + @(0..9 | ForEach-Object {"T_Ink_D$_"})
 foreach($asset in $expected){
  $file=Join-Path $content "$asset.uasset"

@@ -1,6 +1,7 @@
 import { custom, house } from "./guest.js";
 import { BEERS, CARDS, TIERS, rankName } from "./balance.js";
-import { label, current, visible, names, signed } from "./game.js";
+import { label, current, visible, names, signed, tableCup } from "./game.js";
+import { bankOpen, tipAmount, walletDelta } from "./exchange.js";
 import { factor, aimable } from "./duel.js";
 // All coordinates refer to the physical render targets, never viewport pixels.
 const rgba = (R, G, B, A = 1) => ({ R, G, B, A });
@@ -51,7 +52,11 @@ export function display(s, m) {
   ];
   function column(id, heading, value, cap, x, gx, tone) {
     const w = heading === "You" ? 127 : 204;
-    out.push(print(id + "-header", heading, x - w / 2, 95, w, 58, snow));
+    const title = heading === "Guest" && m.localTitle;
+    if (title && title !== "Guest") {
+      const units = Array.from(title).reduce((a, c) => a + (c.charCodeAt(0) < 128 ? 0.67 : 1), 0);
+      out.push(line(id + "-title", x - 150, 80, 300, 84, title, Math.min(51, Math.floor(230 / units)), snow));
+    } else out.push(print(id + "-header", heading, x - w / 2, 95, w, 58, snow));
     digits(out, id + "-value", value, x, 180, 129, 222);
     out.push(print(id + "-rule", "Rule", x - 149, 432, 298, 31, rgba(0.565, 0.308, 0.322)));
     digits(out, id + "-limit", cap, x, 505, 93, 158);
@@ -109,9 +114,9 @@ const focus = [
   [282, 418],
 ];
 export function tag(s, i, m) {
-  if (!s.cups[i]) return [];
+  if (!tableCup(s, i)) return [];
   const key = label(s, i);
-  const aim = m.focus === "cup:" + i && aimable(s, i);
+  const aim = m.focus === "cup:" + i && (s.phase === "mix" || aimable(s, i));
   const native = m.theme === custom && m.originalNumbers && key !== "?";
   const rows = [],
     halos = [];
@@ -250,6 +255,24 @@ export function tip(s, m, hand, now = 0) {
       : [];
   if (m.paused) return [];
   if (m.booking) return [];
+  if (m.focus === "till" && ["dock", "result"].includes(s.phase))
+    return note("取币机", "硬币 " + s.coins, "E 取币 · 更换主题 · 跳关");
+  if ((m.focus === "jar" || m.focus === "till") && bankOpen(s)) {
+    const buy = m.focus === "jar",
+      n = buy ? tipAmount : walletDelta(s, "cash");
+    const title = m.receiptUntil > now ? m.receipt : buy ? "小费机" : "取币机";
+    const detail = "硬币 " + s.coins + "   ·   信用点 " + (m.credits ?? "—");
+    return note(
+      title,
+      detail,
+      !n
+        ? "暂无硬币"
+        : buy
+          ? "E 用 " + n + " 信用点兑换 " + n + " 枚"
+          : "E 取出 " + n + " 枚换 " + n + " 信用点",
+      buy ? mint : gold,
+    );
+  }
   const [kind, key] = m.focus.split(":"),
     i = Number(key);
   if (kind === "card" && hand[i] && m.suppressedTip !== m.focus) {
@@ -262,31 +285,32 @@ export function tip(s, m, hand, now = 0) {
       h.chosen ? gold : h.spent ? muted : h.passive ? pink : mint,
     );
   }
-  if (s.phase === "play" && kind === "cup" && s.cups[i] && !s.taken.includes(i)) {
+  if (["play", "mix"].includes(s.phase) && kind === "cup" && tableCup(s, i) && !s.taken.includes(i)) {
+    const armed = s.hand[m.armed],
+      index = s.target >= 0 ? s.target : m.armed;
+    const aiming = s.target >= 0 || (armed && !armed.hidden && CARDS[armed.id].aim);
+    const card = aiming ? s.hand[index] : null;
+    const use = card ? "左键使用" + (card.hidden ? "这张牌" : CARDS[card.id].name) : "";
     if (visible(s, i)) {
-      const cup = s.cups[i],
+      const cup = tableCup(s, i),
         beer = BEERS[cup.id],
         raw = cup.value,
         actual = raw * factor(s);
       const name = beer.name + "  ·  " + actual + " 度";
       const effect = beer.card ? "下轮抽到「" + CARDS[beer.card].name + "」" : "喝下后随机抽一张基础牌";
       const cap =
-        s.target < 0
-          ? factor(s) > 1
-            ? "本轮 " + raw + " × " + factor(s) + " · E 拿杯"
-            : "E 拿杯 · 左键饮用"
-          : aimable(s, i)
-            ? "E 使用" + CARDS[s.hand[s.target].id].name
-            : "已查验 · 请选择其他杯";
+        s.phase === "mix"
+          ? (factor(s) > 1 ? raw + " × " + factor(s) + " · " : "") + "决定后将三杯洗乱"
+          : aiming
+            ? aimable({ ...s, target: index }, i)
+              ? use
+              : "已查验 · 请选择其他杯"
+            : armed
+              ? "左键打出手牌或点击空白取消"
+              : "E 拿杯 · 左键饮用";
       return note(name, effect, cap, beer.card ? gold : mint);
     }
-    if (s.target >= 0)
-      return note(
-        names[i] + "杯  ·  ？",
-        "E 使用" + CARDS[s.hand[s.target].id].name,
-        "对准原手牌按 E 取消",
-        pink,
-      );
+    if (aiming) return note(names[i] + "杯  ·  ？", use, "左键点击空白处取消", pink);
   }
   if (s.phase === "play" && m.focus === "board") {
     const values = s.offer.map((k) => BEERS[k].name);
@@ -298,12 +322,7 @@ export function tip(s, m, hand, now = 0) {
     );
   }
   if (s.phase === "reveal" && s.outcome === "draw" && m.due - now < 2350) {
-    return note(
-      "双方醉倒 · 平局",
-      "奖励 " + signed(s.report.reward) + " 枚",
-      "保留酒量上限与押金，本场重开",
-      pink,
-    );
+    return note("双方醉倒 · 平局", "奖励 " + signed(s.report.reward) + " 枚", "恢复手牌，本场重开", pink);
   }
   return [];
 }

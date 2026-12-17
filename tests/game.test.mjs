@@ -66,8 +66,12 @@ const reject = (s, ...actions) => {
 test("seven different stock special glasses map bijectively to the seven exclusive cards", () => {
   assert.equal(DECK.length, 7);
   assert.equal(Object.keys(BEERS).length, 13);
-  for (const k of ["glass", "held", "icon"])
-    assert.equal(new Set(Object.values(BEERS).map((b) => b[k])).size, 13);
+  for (const k of ["glass", "held", "icon"]) {
+    assert.equal(BEERS.unknown[k], BEERS.astra[k]);
+    assert.match(BEERS.unknown[k], /RandoWeisser/);
+    assert.equal(new Set(Object.values(BEERS).map((b) => b[k])).size, 12);
+    assert.equal(new Set(DECK.map((id) => BEERS[id][k])).size, 7);
+  }
   assert.deepEqual(DECK.map((id) => BEERS[id].card).sort(), ACTIVE_CARDS.slice(3).sort());
   assert.deepEqual(DECK.map((id) => BEERS[id].abv).sort(), [1, 1, 1, 5, 5, 5, 5]);
   for (const id of DECK) {

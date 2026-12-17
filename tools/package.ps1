@@ -9,14 +9,14 @@ try{
  & node --test tests/*.test.mjs
  if($LASTEXITCODE){throw "Rules test failed"}
 }finally{Pop-Location}
-if(!(Select-String -Path "$work\smoke.log" -SimpleMatch 'Table checked: 7 meshes, 13 widgets, 6 cards' -Quiet)){throw "Cook and verify the physical board first."}
+if(!(Select-String -Path "$work\smoke.log" -SimpleMatch 'Table checked: 8 meshes, 14 widgets, 6 cards' -Quiet)){throw "Cook and verify the physical board first."}
 foreach($check in "Hand checked: 6 attached faces, 1 hidden tip","Lighting checked: 4 lamps, 1 local grade, all off","Guest checked: DefaultLit, masked, normals, no emission","Music checked: 3 synchronized wave inputs, 3 independent gains","Clinks checked: spatial, 210 cm radius, 510 cm falloff","Floor checked: spatial speech, 325-510 cm crossfade to 380-3400 Hz radio","Radio checked: continuous gain through the equipment preview","Playlist checked: soft references, unique addition, original order preserved"){
  if(!(Select-String -Path "$work\smoke.log" -SimpleMatch $check -Quiet)){throw "Guest, lighting or music check missing. Rebuild the PAK."}
 }
 $pak="$work\FurnaceShift.pak"
 $managed=[ordered]@{'FurnaceShift_P.pak'=$pak}
 $manual=[ordered]@{'Content/Paks/FurnaceShift_P.pak'=$pak}
-foreach($k in 'main','screen','game','balance','controls','session','ledger','guest','stage','show','sound','service','radio','playlist','variants','duel','menu','counter','hud','rig'){
+foreach($k in 'main','screen','game','balance','controls','session','ledger','guest','stage','show','sound','service','radio','playlist','variants','duel','menu','counter','hud','rig','exchange','shuffle'){
  $file="$base\js\$k.js"
  & node --check $file
  if($LASTEXITCODE){throw "Check $file"}
@@ -53,6 +53,8 @@ $kit=[ordered]@{
  'Import-Theme.ps1'="$PSScriptRoot\theme\Import-Theme.ps1"
  'Show.mjs'="$PSScriptRoot\theme\Show.mjs"
  'ShowSlots.mjs'="$PSScriptRoot\theme\ShowSlots.mjs"
+ 'Starter/theme-pack.json'="$PSScriptRoot\theme\Starter\theme-pack.json"
+ 'Starter/captions.json'="$PSScriptRoot\theme\Starter\captions.json"
  'theme-pack.example.json'="$PSScriptRoot\theme\theme-pack.example.json"
  'soundpack.mjs'="$PSScriptRoot\theme\soundpack.mjs"
  'SoundWave.header'="$PSScriptRoot\theme\SoundWave.header"

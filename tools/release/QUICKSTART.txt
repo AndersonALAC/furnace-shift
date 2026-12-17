@@ -1,33 +1,45 @@
 炉心酒局 v{{VERSION}} 使用说明
 
-这个压缩包包含：
-- Furnace Shift v{{VERSION}}.zip：MintCat 本地导入包
-- FurnaceShift-Win64.zip：可选的手动安装包
-- ThemeKit：通用 Theme Pack 导入工具
-- 本说明和许可证
+安装
 
-安装基础模组
-1. 关闭《深岩银河》。
-2. 在 MintCat 中选择“添加 Mod → Local”，打开 Furnace Shift v{{VERSION}}.zip，
+先关闭《深岩银河》。需要 Steam Windows 版、UE4SS.Lite、
+UE4SSL.JavaScript 和 UE4SSL.JavaScript.Framework（ReactorUMG）。
+从下面两种方法中选一种。
+
+1. 在 MintCat 选择“添加 Mod → Local”，打开 Furnace Shift v{{VERSION}}.zip，
    启用后重新集成。
-3. 启动游戏。
+2. 手动安装时将 FurnaceShift-Win64.zip 解压到 Deep Rock Galactic\FSD，
+   合并 Content 与 Binaries。
 
-手动安装时，把 FurnaceShift-Win64.zip 解压到
-Deep Rock Galactic\FSD，合并 Content 与 Binaries。
+吧台操作
 
-可选：加载自己的本地主题
-- 没有本地主题时，模组使用《深岩银河》自带的酒保主题。
-- 主题素材不由本压缩包提供。准备自己的 Theme Pack 后，在 ThemeKit 文件夹
-  打开 PowerShell 7，运行：
-  .\Import-Theme.ps1 -Source '<Theme Pack 文件夹>'
-- 基本 Theme Pack 可以只放 idle.png 等少数动作文件。
-  完整 Theme Pack 支持 71 段动作、语音、音乐、卡面、口型、全身立绘和无线电。
-- 完整 Theme Pack 需要 PowerShell 7、FFmpeg 和 Node.js 22.15+。
-  当前版本的完整主题数据格式与旧版本不同，旧主题需要按新格式重新导入。
-- 接口、清单字段和示例见 ThemeKit\README.md 和 ThemeKit\theme-pack.example.json。
+- 瞄准计分板按 E 开局，开局不扣信用点。离开酒吧和舞池后自动暂停，回到计分板继续。
+- 酒单里的酒直接摆在吧台。瞄准看效果，对“重抽”或“决定”按 E。
+  决定后杯子飞起打乱，全部变成问号杯。查验才能看到真实杯型与度数。
+- 左键点手牌准备，再点打出。需要选目标时左键点杯。点空白取消。
+- E 拿杯，左键喝酒。瞄准牌和酒杯可看说明。
+- 决定酒单、弃牌、获胜或平局都会发硬币。重抽和跳关会消耗硬币。
+- 酒单、规则、出牌、弃牌阶段，对准小费机按 E，用 5 信用点换 5 枚。
+  计分板下的金色取币机可按 1 比 1 换回信用点，每次最多 50 枚。
+  局外可在取币机全部取出，也可更换酒保、开关主题声音或跳关。
+  兑换实际改变本机信用点，使用前建议备份游戏存档。局外小费机保留原用途。
 
-说明
-- 本地主题写入 Deep Rock Galactic\FSD。独立输出可用 -Output。
-- 使用主题前请确认对素材有合法使用权。生成结果仅限本机个人、非商业使用，
-  不得转发或再分发。
-- 主题中的语音、字幕和完整界面依赖对应 Theme Pack 提供的数据。
+制作自己的主题
+
+没有自制主题也能游玩。准备 PowerShell 7 和 FFmpeg。
+最简单的主题只需把 idle.png 放在一个独立目录。
+想让酒保平时也在场，可以复制 ThemeKit\Starter 文件夹，
+按 ThemeKit\README.md 补齐 idle.png、stand.png 和 hello.wav。
+这个示例和完整演出还需要 Node.js 22.15+。
+
+关闭游戏，在 ThemeKit 文件夹打开 PowerShell 7，根据自己的路径运行
+
+.\Import-Theme.ps1 -Source 'D:\BarArt\MyBar'
+
+加 -Output 'D:\BarArt\Preview' 则仅导出到独立目录。
+安装后重启游戏，局外从取币机的“换酒保”选择主题。
+ThemeKit\README.md 有详细接口、常见问题和恢复指引。
+ThemeKit\theme-pack.example.json 列出了完整键名。
+
+本包不包含第三方角色素材。请使用自己有权使用的素材，生成的第三方内容仅供本机
+个人、非商业使用，不随基础包分发。模组许可证见 LICENSE。

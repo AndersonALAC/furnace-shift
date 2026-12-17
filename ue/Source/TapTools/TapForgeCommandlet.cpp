@@ -679,7 +679,15 @@ static bool Build(const TSharedPtr<FJsonObject>& Input)
         C->SetWidgetSpace(EWidgetSpace::World);
         C->SetTwoSided(false);
         C->SetBlendMode(EWidgetBlendMode::Transparent);
-        if(Entry.Key==TEXT("Guest"))
+        if(Entry.Key==TEXT("Shout"))
+        {
+            C->SetWidgetSpace(EWidgetSpace::Screen);
+            C->SetPivot(FVector2D(.5f,1.f));
+            C->SetRelativeScale3D(FVector(1.f));
+            C->SetDrawAtDesiredSize(true);
+            C->SetVisibility(false);
+        }
+        else if(Entry.Key==TEXT("Guest"))
         {
             C->SetRelativeRotation(FRotator(0,180,0));
             C->SetRelativeScale3D(FVector(.162f));
@@ -804,7 +812,7 @@ static bool Check(const FString& Dir)
     A->ProcessEvent(Remove,nullptr);
     if(Entries.Num()!=1 || Inner->GetPropertyValue(Entries.GetRawPtr(0))!=Other)return false;
     UE_LOG(LogTemp,Display,TEXT("Playlist checked: soft references, unique addition, original order preserved"));
-    int32 MeshCount=0,Widgets=0,Cards=0,Lamps=0,Grades=0,Faces=0,Tips=0,Menus=0;
+    int32 MeshCount=0,Widgets=0,Cards=0,Lamps=0,Grades=0,Faces=0,Tips=0,Menus=0,Tills=0,Shouts=0;
     for(auto* C:A->GetComponents())
     {
         UE_LOG(LogTemp, Display, TEXT("Tap component %s %s"),*C->GetName(),*C->GetClass()->GetName());
@@ -827,11 +835,18 @@ static bool Check(const FString& Dir)
                 if(Mesh->IsVisible())return false;
                 Cards++;
             }
+            if(Mesh->GetName()==TEXT("Till") && Mesh->IsVisible())Tills++;
             MeshCount++;
         }
         if(auto* Display=Cast<UWidgetComponent>(C))
         {
             if(Display->GetDrawSize().X < 100 || Display->GetCollisionEnabled()!=ECollisionEnabled::NoCollision)return false;
+            if(Display->GetName()==TEXT("Shout"))
+            {
+                if(Display->IsVisible() || Display->GetWidgetSpace()!=EWidgetSpace::Screen ||
+                   !Display->GetDrawAtDesiredSize())return false;
+                Shouts++;
+            }
             if(Display->GetName()==TEXT("Guest"))
             {
                 if(Display->IsVisible() || !Display->CastShadow || !Display->GetMaterial(0) ||
@@ -862,7 +877,7 @@ static bool Check(const FString& Dir)
     UE_LOG(LogTemp,Display,TEXT("Lighting checked: %d lamps, %d local grade, all off"),Lamps,Grades);
     UE_LOG(LogTemp,Display,TEXT("Hand checked: %d attached faces, %d hidden tip"),Faces,Tips);
     W->DestroyWorld(false);
-    return MeshCount==7 && Widgets==13 && Menus==1 && Cards==6 && Faces==6 && Tips==1 && Lamps==4 && Grades==1;
+    return MeshCount==8 && Widgets==14 && Tills==1 && Shouts==1 && Menus==1 && Cards==6 && Faces==6 && Tips==1 && Lamps==4 && Grades==1;
 }
 }
 UTapForgeCommandlet::UTapForgeCommandlet()

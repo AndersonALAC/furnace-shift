@@ -53,17 +53,18 @@ export function parseTheme(file) {
       if (
         !Number.isInteger(c.frames) ||
         c.frames < 1 ||
-        c.frames > 60 ||
+        c.frames > 90 ||
         !Number.isInteger(c.fps) ||
         c.fps < 1 ||
-        c.fps > 20
+        c.fps > 30
       )
         return null;
       total += c.frames;
       const end = ["loop", "hold", "idle"].includes(c.end) ? c.end : undefined;
       clips[key] = { frames: c.frames, fps: c.fps, sound: c.sound === true, ...(end ? { end } : {}) };
     }
-    if (!clips.idle || total > 300) return null;
+    // The bundled importer can output 884 frames across 15 cues at 30 fps.
+    if (!clips.idle || total > 900) return null;
     for (const k of DECK) if (x.icons?.[k] === true) icons.push(k);
     if (!icons.includes("flint") && x.icons?.blackout === true) icons.push("blackout");
     const aspect = x.layout === "wide" ? 4 / 3 : 1;
@@ -174,18 +175,23 @@ export function director() {
   let role = null,
     entered = 0,
     skillUntil = 0,
+    welcomeUntil = 0,
     lastSound = -Infinity,
     pausedAt = null,
     lastTheme = null;
   return {
     notify(id, now) {
-      if (["use", "order", "force"].includes(id)) skillUntil = now + 790;
+      if (id.startsWith("start:")) welcomeUntil = now + 1450;
+      if (["use", "order", "force"].includes(id)) {
+        welcomeUntil = 0;
+        skillUntil = now + 790;
+      }
     },
     reset() {
       role = null;
       attention.reset();
       pausedAt = null;
-      skillUntil = 0;
+      skillUntil = welcomeUntil = 0;
       lastTheme = null;
     },
     sample(s, m, now, local) {
@@ -197,6 +203,7 @@ export function director() {
         attention.shift(now - pausedAt);
         entered += now - pausedAt;
         if (skillUntil) skillUntil += now - pausedAt;
+        if (welcomeUntil) welcomeUntil += now - pausedAt;
         pausedAt = null;
       }
       let cue = decision(s, m, now, skillUntil);
@@ -207,7 +214,8 @@ export function director() {
       } else attention.reset();
       const customMode = m.theme === custom && !!local;
       if (cue && customMode) {
-        if (m.booking && !m.recap && local.clips.welcome) cue = "welcome";
+        if (((m.booking && !m.recap) || (s.phase === "mix" && now < welcomeUntil)) && local.clips.welcome)
+          cue = "welcome";
         else {
           const beforeSip = s.phase === "reveal" && cue === "cheers" ? s.report.delta[1] : 0;
           if (s.bot - beforeSip >= current(s).limit * 0.6 && local.clips[cue + "Tipsy"]) cue += "Tipsy";

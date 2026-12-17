@@ -43,7 +43,8 @@ export function shuffle(s, values) {
 export function credit(s, n) {
   const delta = Math.trunc(n * factor(s));
   if (s.coins + delta < 0) return false;
-  s.coins = Math.min(99999999, s.coins + delta);
+  // Match the journal's integer range. No gameplay cap on the purse.
+  s.coins = Math.min(2147483647, s.coins + delta);
   return true;
 }
 export const alcohol = (s, id) => (id === "astra" ? s.astra : BEERS[id].abv);

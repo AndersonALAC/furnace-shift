@@ -16,6 +16,7 @@ import {
 } from "node:fs";
 import { parseTheme } from "../js/guest.js";
 import { parseShow } from "../js/show.js";
+import { captionData, validateMusicDurations } from "../tools/theme/Show.mjs";
 import { clips, effects, music, cardIds, duelSounds, voiceRoles } from "../tools/theme/ShowSlots.mjs";
 
 const runner = fileURLToPath(new URL("../tools/theme/Import-Theme.ps1", import.meta.url));
@@ -108,36 +109,140 @@ test(
   },
 );
 
+test("the author template documents every public key exactly once", () => {
+  const manifest = JSON.parse(readFileSync(join(dirname(runner), "theme-pack.example.json"), "utf8"));
+  const p = manifest.performance;
+  const sorted = (keys) => [...keys].sort();
+  const match = (map, keys) => assert.deepEqual(sorted(Object.keys(map)), sorted(keys));
+  assert.equal(manifest.version, 1);
+  match(p.clips, clips);
+  match(p.music, music);
+  match(p.effects, effects);
+  match(p.duel.sounds, duelSounds);
+  match(p.duel.cards, ["back", ...cardIds.flatMap((id) => [1, 2, 3, 4].map((n) => id + "-" + n))]);
+  assert.deepEqual(sorted(p.voices.flatMap((v) => v.roles)), sorted(voiceRoles));
+  assert.equal(new Set(p.voices.map((v) => v.name)).size, p.voices.length);
+});
+
+test("a caption export round-trips UTF-8 and reports unknown, long or formatted lines before installation", () => {
+  const file = (lines) => "\uFEFF" + JSON.stringify({ version: 1, language: "zh-Hans", lines });
+  const voices = [{ name: "hi" }];
+  assert.equal(JSON.parse(captionData(file({ hi: "早安" }), voices)).lines.hi, "早安");
+  assert.throws(() => captionData(file({ other: "早安" }), voices), /other/);
+  for (const bad of ["", " ", "x".repeat(81), "<tag>", "line\n2", 34])
+    assert.throws(() => captionData(file({ hi: bad }), voices), /hi/);
+});
+
+test("the importer rejects incompatible jukebox crossfades but allows an independent finale tempo", () => {
+  const list = music.map((name) => ({ name, ms: name === "bgm100" ? 12000 : 24000 }));
+  validateMusicDurations(list);
+  validateMusicDurations([]);
+  for (const name of ["bgm020-1", "bgm050-4", "bgm060_2", "bgm090"]) {
+    const track = list.find((e) => e.name === name);
+    track.ms++;
+    assert.throws(() => validateMusicDurations(list), new RegExp(name + "=24001"));
+    track.ms--;
+  }
+});
+
 test(
-  "installed mode finds the DRG FSD from a Steam library when -Fsd is omitted",
+  "the shipped Starter runs with one actor, one greeting and no replacement soundtrack",
   { skip: !canRun },
   (t) => {
-    const work = workDir(t, "furnace-library-");
-    const library = join(work, "steamapps");
-    const fsd = join(library, "common", "Deep Rock Galactic", "FSD");
-    mkdirSync(join(fsd, "Binaries", "Win64"), { recursive: true });
-    writeFileSync(
-      join(library, "appmanifest_548430.acf"),
-      ['"AppState"', "{", '"appid" "548430"', '"installdir" "Deep Rock Galactic"', "}"].join("\n"),
-    );
-    writeFileSync(join(fsd, "Binaries", "Win64", "FSD-Win64-Shipping.exe"), "");
-    const source = join(work, "empty-source");
-    mkdirSync(source);
-    const result = run("pwsh", [
-      "-NoProfile",
-      "-File",
-      runner,
-      "-Source",
-      source,
-      "-SteamApps",
-      library,
-      "-Name",
-      "Library",
-    ]);
-    assert.notEqual(result.status, 0);
-    assert.match(result.stdout + result.stderr, /Supply at least one idle/);
+    const work = workDir(t, "furnace-starter-"),
+      pack = join(work, "My Theme"),
+      out = join(work, "Preview");
+    mkdirSync(pack);
+    for (const file of ["captions.json", "theme-pack.json"])
+      writeFileSync(join(pack, file), readFileSync(join(dirname(runner), "Starter", file)));
+    const file = join(pack, "theme-pack.json");
+    const starter = JSON.parse(readFileSync(file, "utf8"));
+    for (const [name, input, ...extra] of [
+      ["idle.png", "color=c=plum:size=380x352:d=0.1", "-frames:v", "1", "-pix_fmt", "rgba"],
+      ["stand.png", "color=c=purple:size=618x1200:d=0.1", "-frames:v", "1", "-pix_fmt", "rgba"],
+      ["hello.wav", "sine=frequency=240:duration=1.12"],
+    ]) {
+      const ff = run("ffmpeg", [
+        "-nostdin",
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        input,
+        ...extra,
+        join(pack, name),
+      ]);
+      assert.equal(ff.status, 0, ff.stderr);
+    }
+    const execute = (dest = out) => run("pwsh", importArgs(pack, dest, ["-Fps", "30"]));
+    const first = execute();
+    assert.equal(first.status, 0, first.stderr);
+    const index = join(out, "theme.json"),
+      original = readFileSync(index, "utf8");
+    const runtime = parseTheme(original);
+    assert.equal(runtime.name, starter.name);
+    assert.equal(runtime.clips.idle.fps, 30);
+    const set = join(out, runtime.set);
+    const show = parseShow(readFileSync(join(set, "show.json"), "utf8"));
+    assert.equal(Object.keys(show.clips).length, 71);
+    assert.equal(show.missing.size, 70);
+    assert.equal(show.stand, true);
+    assert.equal(show.radio, false);
+    assert.deepEqual(show.music, []);
+    assert.deepEqual(show.effects, []);
+    assert.equal(show.groups.greet[0].name, "hello");
+    assert.equal(show.clips.BOW_A, show.clips.STANDBY_A_TYPEA_01);
+    assert.equal(readdirSync(set).filter((n) => n.startsWith("clip-")).length, 1);
+    assert.ok(existsSync(join(set, "captions.zh-Hans.json")));
+    assert.ok(existsSync(join(out, "FurnaceThemeLocal_P.pak")));
+    assert.ok(!existsSync(join(out, "FurnaceDuelLocal_P.pak")));
+    starter.performance.fallbackClip = "not-a-role";
+    writeFileSync(file, JSON.stringify(starter));
+    const bad = execute();
+    assert.notEqual(bad.status, 0);
+    assert.match(bad.stderr, /fallbackClip/);
+    assert.equal(readFileSync(index, "utf8"), original);
+    starter.performance.fallbackClip = "STANDBY_A_TYPEA_01";
+    starter.performance.fps = 1;
+    delete starter.performance.voices;
+    delete starter.performance.captions;
+    writeFileSync(file, JSON.stringify(starter));
+    const silentOut = join(work, "Silent");
+    const silent = execute(silentOut);
+    assert.equal(silent.status, 0, silent.stderr);
+    assert.ok(!existsSync(join(silentOut, "FurnaceThemeLocal_P.pak")));
+    const bare = parseTheme(readFileSync(join(silentOut, "theme.json"), "utf8"));
+    assert.ok(parseShow(readFileSync(join(silentOut, bare.set, "show.json"), "utf8")));
   },
 );
+
+test("installed mode finds the DRG FSD from a Steam library when -Fsd is omitted", { skip: !canRun }, (t) => {
+  const work = workDir(t, "furnace-library-");
+  const library = join(work, "steamapps");
+  const fsd = join(library, "common", "Deep Rock Galactic", "FSD");
+  mkdirSync(join(fsd, "Binaries", "Win64"), { recursive: true });
+  writeFileSync(
+    join(library, "appmanifest_548430.acf"),
+    ['"AppState"', "{", '"appid" "548430"', '"installdir" "Deep Rock Galactic"', "}"].join("\n"),
+  );
+  writeFileSync(join(fsd, "Binaries", "Win64", "FSD-Win64-Shipping.exe"), "");
+  const source = join(work, "empty-source");
+  mkdirSync(source);
+  const result = run("pwsh", [
+    "-NoProfile",
+    "-File",
+    runner,
+    "-Source",
+    source,
+    "-SteamApps",
+    library,
+    "-Name",
+    "Library",
+  ]);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout + result.stderr, /Supply at least one idle/);
+});
 
 test(
   "a complete Theme Pack builds one generic presentation and rejects a missing role without replacing the active theme",
@@ -199,8 +304,7 @@ test(
       JSON.stringify({ version: 1, language: "zh-Hans", lines: { "welcome-0": "欢迎" } }),
     );
     const cards = { back: "media/clip.png" };
-    for (const id of cardIds)
-      for (let rank = 1; rank <= 4; rank++) cards[id + "-" + rank] = "media/clip.png";
+    for (const id of cardIds) for (let rank = 1; rank <= 4; rank++) cards[id + "-" + rank] = "media/clip.png";
     const manifest = {
       version: 1,
       name: "Field Test",
@@ -250,6 +354,7 @@ test(
     assert.equal(show.effects.length, effects.length);
     assert.equal(show.music.length, music.length);
     assert.equal(show.stand, true);
+    assert.equal(show.radio, true);
     assert.ok(show.groups.welcome.some((v) => v.name === "welcome-0"));
     assert.ok(existsSync(join(set, "stand.png")));
     assert.ok(existsSync(join(set, "radio.png")));

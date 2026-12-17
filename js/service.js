@@ -1,6 +1,6 @@
 // The bar remains a normal DRG service desk. We observe its UI, not the
 // interact key, and never buy, select, or spawn a drink on the user's behalf.
-import { floorEdge } from "./controls.js";
+import { floorEdge, inPlayArea } from "./controls.js";
 const menu = "/Game/GameElements/Bar/UI/UI_Bar_OrderMenu.UI_Bar_OrderMenu_C:";
 const audio = "/Game/Audio/SFX/LloydTalk/";
 const extras = "/Game/LevelElements/Spacerig/Bar/Bartender/";
@@ -124,6 +124,30 @@ export function floorChat(random = Math.random) {
     },
   };
 }
+// One visit includes both the bar and the dance floor. An edge step, a jump,
+// closing a menu or a missed roll must not start another greeting.
+export function arrivals(random = Math.random) {
+  let inside = false,
+    outsideAt = null,
+    next = 0;
+  return {
+    sample(bar, eye, now, busy) {
+      if (!bar || !eye) return "";
+      if (!inPlayArea(bar, eye)) {
+        outsideAt ??= now;
+        if (now - outsideAt >= 3500) inside = false;
+        return "";
+      }
+      if (outsideAt != null && now - outsideAt >= 3500) inside = false;
+      outsideAt = null;
+      if (inside) return "";
+      inside = true;
+      if (busy || now < next) return "";
+      next = now + 45000;
+      return random() < 0.85 ? "greet" : "";
+    },
+  };
+}
 export function barService(r, api) {
   const { valid, prop, find, call, asset, log } = api;
   const write = api.set || ((o, k, v) => SetProperty(o, k, v));
@@ -135,7 +159,8 @@ export function barService(r, api) {
   const hooks = [],
     silenced = new Map(),
     events = orderEvents(),
-    chat = floorChat();
+    chat = floorChat(api.random),
+    arrival = arrivals(api.random);
   let active = false,
     pourNotify = null,
     originalFX = null,
@@ -206,7 +231,9 @@ export function barService(r, api) {
     );
     hook("/Script/FSD.SpaceRigBar:ReceiveBeginSpawningDrinkables", "sold");
     wasBusy = !!r.busy;
-    log("本机主题驻场，已静音 " + silenced.size + " 个酒保声音，倒酒特效" + (pourNotify ? "已关闭" : "未加载"));
+    log(
+      "本机主题驻场，已静音 " + silenced.size + " 个酒保声音，倒酒特效" + (pourNotify ? "已关闭" : "未加载"),
+    );
   }
   function poll(now, eye, speaking = false) {
     if (!active) return "";
@@ -215,17 +242,16 @@ export function barService(r, api) {
       quiet();
     }
     const table = r.locked || r.atTable || r.meta.booking;
-    const blocked =
+    const busy =
       table ||
-      r.near ||
       r.meta.muted ||
       r.meta.error ||
       r.meta.menu ||
       speaking ||
-      !onFloor(r.pos, eye) ||
       prop(r.pc, "bShowMouseCursor") === true ||
       valid(prop(r.pc, "ActiveScreen"));
-    const ambient = chat.sample(r.pos, eye, now, blocked);
+    const greet = arrival.sample(r.pos, eye, now, busy);
+    const ambient = greet || chat.sample(r.pos, eye, now, busy || r.near);
     if (!r.near || table) {
       events.reset();
       wasBusy = !!r.busy;
@@ -248,7 +274,7 @@ export function barService(r, api) {
     }
     if (!wasBusy && r.busy) events.receive("sold", now);
     wasBusy = !!r.busy;
-    return events.take(now);
+    return events.take(now) || greet;
   }
   function stop() {
     if (!active) return;

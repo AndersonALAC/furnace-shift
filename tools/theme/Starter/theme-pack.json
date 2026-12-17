@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "name": "新酒保",
+  "layout": "wide",
+  "lighting": "rose",
+  "preferred": true,
+  "portraits": false,
+  "performance": {
+    "fallbackClip": "STANDBY_A_TYPEA_01",
+    "clips": {
+      "STANDBY_A_TYPEA_01": {
+        "file": "idle.png",
+        "ms": 1800
+      }
+    },
+    "stand": "stand.png",
+    "voices": [
+      {
+        "name": "hello",
+        "file": "hello.wav",
+        "roles": [
+          "greet"
+        ]
+      }
+    ],
+    "captions": "captions.json"
+  }
+}
