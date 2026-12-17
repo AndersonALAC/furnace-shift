@@ -1,0 +1,199 @@
+import { guestCenter } from "./controls.js";
+
+// Private translations follow the voice name, never its position in a bank.
+// Only text for playable single lines can reach the native RichTextBlock.
+export function captions(raw, voices) {
+  const result = new Map();
+  if (typeof raw !== "string" || raw.length > 256 * 1024) return result;
+  try {
+    const data = JSON.parse(raw);
+    if (data?.version !== 1 || data.language !== "zh-Hans" || !data.lines || Array.isArray(data.lines))
+      return result;
+    for (const { name } of voices) {
+      const entry = data.lines[name];
+      if (typeof entry === "string" && entry.trim() && entry.length <= 80 && !/[<>\x00-\x1f]/.test(entry))
+        result.set(name, entry.trim());
+    }
+  } catch {}
+  return result;
+}
+
+export function radioDistance(bar, eye, standing) {
+  const [x, y, z] = guestCenter;
+  return Math.hypot(eye.X - bar.X - x, eye.Y - bar.Y + y, eye.Z - bar.Z - (standing ? -4.5 : z));
+}
+export function radioPanel(r, api, lines, portrait, label = "Guest") {
+  const { find, valid, prop, call, asset, log } = api;
+  const set = api.set || ((o, k, v) => SetProperty(o, k, v));
+  const center = { X: 0.5, Y: 0 };
+  const equipment = { X: 0.58, Y: 0 }; // Leave the F/G loadout slots clear.
+  let panel = null,
+    shown = null,
+    retiring = null,
+    preview = false,
+    retryAt = 0,
+    lastEnd = 0,
+    remote = false,
+    failedLine = null,
+    checkAt = 0,
+    occupied = false;
+  function anchor(w) {
+    const point = preview ? equipment : center;
+    call(w, "SetAnchorsInViewport", { Minimum: point, Maximum: point });
+  }
+  function syncViewport() {
+    if (!valid(r.viewport)) return;
+    try {
+      const level = call(r.lib, "GetCurrentLevelName", r.viewport, true);
+      if (!level) return;
+      const next = /CharacterSelection/i.test(level);
+      if (preview === next) return;
+      preview = next;
+      if (valid(panel)) anchor(panel);
+    } catch {}
+  }
+  function close(now = 0) {
+    if (panel) {
+      retiring = panel;
+      shown = panel = null;
+      retryAt = lastEnd = 0;
+      if (valid(retiring)) {
+        try {
+          call(retiring, "StopRunningText");
+        } catch {}
+        try {
+          call(retiring, "SetVisibility", 1); // Collapsed, including during the character preview.
+        } catch {}
+      }
+    }
+    if (!retiring) return;
+    // Equipment borrows the viewport for LVL_CharacterSelection. The current
+    // line can play out there, but RemoveFromParent silently fails there.
+    // Hide it at the end of speech, then detach that same widget on return.
+    if (valid(retiring)) {
+      if (preview || (now && now < retryAt)) return;
+      retryAt = now + 150;
+      try {
+        call(retiring, "RemoveFromParent");
+        if (valid(retiring) && call(retiring, "IsInViewport") === true) return;
+      } catch {
+        return;
+      }
+    }
+    retiring = null;
+  }
+  function reset(now) {
+    close(now);
+    remote = occupied = false;
+    checkAt = lastEnd = 0;
+  }
+  function management(now) {
+    if (now >= checkAt) {
+      checkAt = now + 230;
+      // Give the real mission controller priority. This separate instance
+      // is manually driven and never re-skins a widget belonging to DRG.
+      occupied = false;
+      try {
+        const others = api.dialogues ? api.dialogues() : FindAllOf("MissionControl_MainDialogue_C");
+        occupied = (others || []).some(
+          (w) =>
+            valid(w) &&
+            prop(w, "ManuallyControlled") === false &&
+            w.GetFullName().includes("/Engine/Transient.") &&
+            call(w, "IsVisible") === true,
+        );
+      } catch {}
+    }
+    return occupied;
+  }
+  function createPanel() {
+    const cls = asset("/Game/UI/MissionControl/MissionControl_MainDialogue", "WidgetBlueprintGeneratedClass");
+    const icon = portrait();
+    if (!valid(cls) || !valid(icon)) throw Error("未找到通讯框或头像");
+    const lib = find("/Script/UMG.Default__WidgetBlueprintLibrary");
+    const w = (panel = call(lib, "Create", r.pc, cls, r.pc));
+    if (!valid(w)) throw Error("无法创建通讯框");
+    set(w, "ManuallyControlled", true);
+    call(w, "AddToViewport", 4);
+    // SetPosition resets anchors. Set the top-centre anchor last so it
+    // works at arbitrary viewport widths and UI scales.
+    call(w, "SetPositionInViewport", { X: 0, Y: 66 }, false);
+    call(w, "SetDesiredSizeInViewport", { X: 840, Y: 160 });
+    anchor(w);
+    call(w, "SetAlignmentInViewport", center);
+    call(prop(w, "CharacterIcon"), "SetImage", icon);
+    call(prop(w, "ClassLabel"), "SetText", String(label).slice(0, 10) || "Guest");
+  }
+  function begin(line, text, now) {
+    // A queued reply can start before the player closes the equipment page.
+    // Reuse its collapsed widget rather than stacking another one on top.
+    if (preview && valid(retiring) && call(retiring, "IsInViewport")) {
+      panel = retiring;
+      retiring = null;
+      anchor(panel);
+      call(panel, "SetVisibility", 3); // HitTestInvisible
+    } else {
+      retiring = null;
+      createPanel();
+    }
+    const w = panel;
+    const seconds = Math.max(1.3, line.clip.ms / 1000);
+    call(w, "OnMissionShout", text, seconds);
+    const elapsed = Math.max(0, now - line.at) / 1000;
+    if (elapsed > 0.08) {
+      // Entering radio range halfway through a sentence must not restart
+      // the typewriter. Rejoin its native clock at the audible syllable.
+      const time = call(r.lib, "GetTimeSeconds", r.pc);
+      if (Number.isFinite(time)) set(w, "StartTime", time - elapsed);
+      call(w, "SetProgress", Math.min(1, elapsed / Math.max(0.2, seconds - 0.5)));
+    }
+    shown = line;
+    lastEnd = 0;
+  }
+  function update(line, dist, now, blocked = false) {
+    // A stale component across a viewport swap must not pin the text.
+    // The audio clock already compensates for an explicitly paused duel.
+    if (line && now - line.at >= line.clip.ms) line = null;
+    if (line || panel || retiring) syncViewport();
+    if (line !== failedLine) failedLine = null;
+    if (blocked || failedLine) {
+      reset(now);
+      return;
+    }
+    if (retiring && !preview) {
+      close(now);
+      if (retiring) return;
+    }
+    if (!lines.size) return;
+    remote = Number.isFinite(dist) && dist >= (remote ? 365 : 425);
+    if (!remote) {
+      if (shown) close(now);
+      return;
+    }
+    if (!line) {
+      if (shown) {
+        if (!lastEnd) lastEnd = now + 420;
+        if (now >= lastEnd || management(now)) close(now);
+      }
+      return;
+    }
+    const text = lines.get(line.clip.name);
+    if (!text || management(now)) {
+      if (shown) close(now);
+      return;
+    }
+    if (line === shown && valid(panel)) return;
+    close(now);
+    if (retiring && !preview) return;
+    try {
+      begin(line, text, now);
+    } catch (e) {
+      reset(now);
+      // A transient UI failure during a class change must not disable
+      // subsequent transmissions for the rest of the lobby.
+      failedLine = line;
+      log("本句通讯字幕不可用，语音继续 " + e);
+    }
+  }
+  return { reset, update };
+}

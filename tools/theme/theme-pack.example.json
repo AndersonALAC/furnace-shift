@@ -1,0 +1,774 @@
+{
+  "version": 1,
+  "name": "Example",
+  "layout": "wide",
+  "lighting": "rose",
+  "portraits": true,
+  "preferred": true,
+  "duelIcons": false,
+  "performance": {
+    "fps": 24,
+    "clips": {
+      "BOW_A": {
+        "file": "clips/BOW_A.webm"
+      },
+      "SHUFFLE_A_TYPEB": {
+        "file": "clips/SHUFFLE_A_TYPEB.webm"
+      },
+      "STANDBY_A_TYPEA_01": {
+        "file": "clips/STANDBY_A_TYPEA_01.webm"
+      },
+      "STANDBY_A_TYPEA_02": {
+        "file": "clips/STANDBY_A_TYPEA_02.webm"
+      },
+      "STANDBY_A_TYPEA_03": {
+        "file": "clips/STANDBY_A_TYPEA_03.webm"
+      },
+      "STANDBY_A_TYPEA_04": {
+        "file": "clips/STANDBY_A_TYPEA_04.webm"
+      },
+      "STANDBY_A_TYPEA_05": {
+        "file": "clips/STANDBY_A_TYPEA_05.webm"
+      },
+      "STANDBY_A_TYPEA_06": {
+        "file": "clips/STANDBY_A_TYPEA_06.webm"
+      },
+      "STANDBY_A_TYPEA_07": {
+        "file": "clips/STANDBY_A_TYPEA_07.webm"
+      },
+      "STANDBY_A_TYPEA_08": {
+        "file": "clips/STANDBY_A_TYPEA_08.webm"
+      },
+      "STANDBY_A_TYPEA_09": {
+        "file": "clips/STANDBY_A_TYPEA_09.webm"
+      },
+      "STANDBY_A_TYPEA_10": {
+        "file": "clips/STANDBY_A_TYPEA_10.webm"
+      },
+      "STANDBY_A_TYPEA_11": {
+        "file": "clips/STANDBY_A_TYPEA_11.webm"
+      },
+      "STANDBY_A_TYPEA_12": {
+        "file": "clips/STANDBY_A_TYPEA_12.webm"
+      },
+      "STANDBY_A_TYPEA_13": {
+        "file": "clips/STANDBY_A_TYPEA_13.webm"
+      },
+      "STANDBY_A_TYPEA_14": {
+        "file": "clips/STANDBY_A_TYPEA_14.webm"
+      },
+      "STANDBY_A_TYPEA_15": {
+        "file": "clips/STANDBY_A_TYPEA_15.webm"
+      },
+      "STANDBY_A_TYPEA_MABATAKI": {
+        "file": "clips/STANDBY_A_TYPEA_MABATAKI.webm"
+      },
+      "STANDBY_A_TYPEA_CLOSE": {
+        "file": "clips/STANDBY_A_TYPEA_CLOSE.webm"
+      },
+      "STANDBY_A_TYPEB": {
+        "file": "clips/STANDBY_A_TYPEB.webm"
+      },
+      "STANDBY_A_TYPEB_02": {
+        "file": "clips/STANDBY_A_TYPEB_02.webm"
+      },
+      "STANDBY_A_TYPEC_01": {
+        "file": "clips/STANDBY_A_TYPEC_01.webm"
+      },
+      "FLIP_STANDBY_A_TYPEC_02": {
+        "file": "clips/FLIP_STANDBY_A_TYPEC_02.webm"
+      },
+      "STANDBY_A_TYPEC_03": {
+        "file": "clips/STANDBY_A_TYPEC_03.webm"
+      },
+      "STANDBY_A_TYPEC_05": {
+        "file": "clips/STANDBY_A_TYPEC_05.webm"
+      },
+      "STANDBY_A_TYPEC_06": {
+        "file": "clips/STANDBY_A_TYPEC_06.webm"
+      },
+      "STANDBY_A_TYPEC_07": {
+        "file": "clips/STANDBY_A_TYPEC_07.webm"
+      },
+      "STANDBY_A_TYPEC_04": {
+        "file": "clips/STANDBY_A_TYPEC_04.webm"
+      },
+      "CHEERS_A_TYPEA": {
+        "file": "clips/CHEERS_A_TYPEA.webm"
+      },
+      "CHEERS_A_TYPEA_Still": {
+        "file": "clips/CHEERS_A_TYPEA_Still.webm"
+      },
+      "FLIP_CHEERS_A_TYPEA": {
+        "file": "clips/FLIP_CHEERS_A_TYPEA.webm"
+      },
+      "CHEERS_A_TYPEB": {
+        "file": "clips/CHEERS_A_TYPEB.webm"
+      },
+      "CHEERS_A_TYPEC_01": {
+        "file": "clips/CHEERS_A_TYPEC_01.webm"
+      },
+      "CHEERS_A_TYPEC_02": {
+        "file": "clips/CHEERS_A_TYPEC_02.webm"
+      },
+      "DRINK_A_TYPEA_01": {
+        "file": "clips/DRINK_A_TYPEA_01.webm"
+      },
+      "DRINK_A_TYPEA_02": {
+        "file": "clips/DRINK_A_TYPEA_02.webm"
+      },
+      "DRINK_B_TYPEA_01": {
+        "file": "clips/DRINK_B_TYPEA_01.webm"
+      },
+      "DRINK_B_TYPEA_02": {
+        "file": "clips/DRINK_B_TYPEA_02.webm"
+      },
+      "DRINK_A_TYPEC_01": {
+        "file": "clips/DRINK_A_TYPEC_01.webm"
+      },
+      "DRINK_A_TYPEC_02": {
+        "file": "clips/DRINK_A_TYPEC_02.webm"
+      },
+      "DRINK_A_KEY": {
+        "file": "clips/DRINK_A_KEY.webm"
+      },
+      "FLIP_PUKE_A_01": {
+        "file": "clips/FLIP_PUKE_A_01.webm"
+      },
+      "FLIP_PUKE_A_02": {
+        "file": "clips/FLIP_PUKE_A_02.webm"
+      },
+      "PUKE_A_03": {
+        "file": "clips/PUKE_A_03.webm"
+      },
+      "PUKE_A_04": {
+        "file": "clips/PUKE_A_04.webm"
+      },
+      "PUKE_A_05": {
+        "file": "clips/PUKE_A_05.webm"
+      },
+      "PUKE_A_06": {
+        "file": "clips/PUKE_A_06.webm"
+      },
+      "RULE_CUTIN": {
+        "file": "clips/RULE_CUTIN.webm"
+      },
+      "FLIP_WIN_A_TYPEA": {
+        "file": "clips/FLIP_WIN_A_TYPEA.webm"
+      },
+      "WIN_A_TYPEB": {
+        "file": "clips/WIN_A_TYPEB.webm"
+      },
+      "SUGGEST_A_TYPEA": {
+        "file": "clips/SUGGEST_A_TYPEA.webm"
+      },
+      "YES_A_TYPEA": {
+        "file": "clips/YES_A_TYPEA.webm"
+      },
+      "FLIP_RESULT_A_TYPEA_01": {
+        "file": "clips/FLIP_RESULT_A_TYPEA_01.webm"
+      },
+      "RESULT_A_TYPEA_02": {
+        "file": "clips/RESULT_A_TYPEA_02.webm"
+      },
+      "SUGGEST_A_TYPEB": {
+        "file": "clips/SUGGEST_A_TYPEB.webm"
+      },
+      "YES_A_TYPEB": {
+        "file": "clips/YES_A_TYPEB.webm"
+      },
+      "FLIP_RESULT_A_TYPEB_01": {
+        "file": "clips/FLIP_RESULT_A_TYPEB_01.webm"
+      },
+      "RESULT_A_TYPEB_02": {
+        "file": "clips/RESULT_A_TYPEB_02.webm"
+      },
+      "SUGGEST_A_TYPEC": {
+        "file": "clips/SUGGEST_A_TYPEC.webm"
+      },
+      "YES_A_TYPEC": {
+        "file": "clips/YES_A_TYPEC.webm"
+      },
+      "FLIP_RESULT_A_TYPEC_01": {
+        "file": "clips/FLIP_RESULT_A_TYPEC_01.webm"
+      },
+      "RESULT_A_TYPEC": {
+        "file": "clips/RESULT_A_TYPEC.webm"
+      },
+      "FLIP_TRICK_TYPE-BOTTLE": {
+        "file": "clips/FLIP_TRICK_TYPE-BOTTLE.webm"
+      },
+      "FLIP_TRICK_TYPE-CARD": {
+        "file": "clips/FLIP_TRICK_TYPE-CARD.webm"
+      },
+      "FLIP_TRICK_TYPE-RULE": {
+        "file": "clips/FLIP_TRICK_TYPE-RULE.webm"
+      },
+      "FLIP_TRICK_TYPE-BOTTLE-BOTTLE": {
+        "file": "clips/FLIP_TRICK_TYPE-BOTTLE-BOTTLE.webm"
+      },
+      "FLIP_TRICK_TYPE-BOTTLE-CARD": {
+        "file": "clips/FLIP_TRICK_TYPE-BOTTLE-CARD.webm"
+      },
+      "FLIP_TRICK_TYPE-BOTTLE-RULE": {
+        "file": "clips/FLIP_TRICK_TYPE-BOTTLE-RULE.webm"
+      },
+      "FLIP_TRICK_TYPE-CARD-CARD": {
+        "file": "clips/FLIP_TRICK_TYPE-CARD-CARD.webm"
+      },
+      "FLIP_TRICK_TYPE-RULE-CARD": {
+        "file": "clips/FLIP_TRICK_TYPE-RULE-CARD.webm"
+      },
+      "FLIP_TRICK_TYPE-RULE-RULE": {
+        "file": "clips/FLIP_TRICK_TYPE-RULE-RULE.webm"
+      }
+    },
+    "voices": [
+      {
+        "file": "voices/welcome-0.wav",
+        "name": "welcome-0",
+        "roles": [
+          "welcome"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/again-0.wav",
+        "name": "again-0",
+        "roles": [
+          "again"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/start-0.wav",
+        "name": "start-0",
+        "roles": [
+          "start"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/talk-0.wav",
+        "name": "talk-0",
+        "roles": [
+          "talk"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/resume-0.wav",
+        "name": "resume-0",
+        "roles": [
+          "resume"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/settings-0.wav",
+        "name": "settings-0",
+        "roles": [
+          "settings"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/idle-0.wav",
+        "name": "idle-0",
+        "roles": [
+          "idle"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/pour-0.wav",
+        "name": "pour-0",
+        "roles": [
+          "pour"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/confirm-0.wav",
+        "name": "confirm-0",
+        "roles": [
+          "confirm"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/cancel-0.wav",
+        "name": "cancel-0",
+        "roles": [
+          "cancel"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/select-0.wav",
+        "name": "select-0",
+        "roles": [
+          "select"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/cheers-0.wav",
+        "name": "cheers-0",
+        "roles": [
+          "cheers"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/heavy-0.wav",
+        "name": "heavy-0",
+        "roles": [
+          "heavy"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/light-0.wav",
+        "name": "light-0",
+        "roles": [
+          "light"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/spiked-0.wav",
+        "name": "spiked-0",
+        "roles": [
+          "spiked"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/draw-0.wav",
+        "name": "draw-0",
+        "roles": [
+          "draw"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/puke-0.wav",
+        "name": "puke-0",
+        "roles": [
+          "puke"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/check-0.wav",
+        "name": "check-0",
+        "roles": [
+          "check"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/two-0.wav",
+        "name": "two-0",
+        "roles": [
+          "two"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/calm-0.wav",
+        "name": "calm-0",
+        "roles": [
+          "calm"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/bless-0.wav",
+        "name": "bless-0",
+        "roles": [
+          "bless"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/bell-0.wav",
+        "name": "bell-0",
+        "roles": [
+          "bell"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/break-0.wav",
+        "name": "break-0",
+        "roles": [
+          "break"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/dope-0.wav",
+        "name": "dope-0",
+        "roles": [
+          "dope"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/flip-0.wav",
+        "name": "flip-0",
+        "roles": [
+          "flip"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/kiss-0.wav",
+        "name": "kiss-0",
+        "roles": [
+          "kiss"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/reset-0.wav",
+        "name": "reset-0",
+        "roles": [
+          "reset"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/victory-0.wav",
+        "name": "victory-0",
+        "roles": [
+          "victory"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/invite-0.wav",
+        "name": "invite-0",
+        "roles": [
+          "invite"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/rival-double-0.wav",
+        "name": "rival-double-0",
+        "roles": [
+          "rival-double"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/rival-triple-0.wav",
+        "name": "rival-triple-0",
+        "roles": [
+          "rival-triple"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/rival-tax-0.wav",
+        "name": "rival-tax-0",
+        "roles": [
+          "rival-tax"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/rival-water-0.wav",
+        "name": "rival-water-0",
+        "roles": [
+          "rival-water"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/rival-spirit-0.wav",
+        "name": "rival-spirit-0",
+        "roles": [
+          "rival-spirit"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/rival-sins-0.wav",
+        "name": "rival-sins-0",
+        "roles": [
+          "rival-sins"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/rival-astra-0.wav",
+        "name": "rival-astra-0",
+        "roles": [
+          "rival-astra"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/rival-sudden-0.wav",
+        "name": "rival-sudden-0",
+        "roles": [
+          "rival-sudden"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/rival-end-0.wav",
+        "name": "rival-end-0",
+        "roles": [
+          "rival-end"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/rival-chaos-0.wav",
+        "name": "rival-chaos-0",
+        "roles": [
+          "rival-chaos"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/rival-fog-0.wav",
+        "name": "rival-fog-0",
+        "roles": [
+          "rival-fog"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/rival-limit-0.wav",
+        "name": "rival-limit-0",
+        "roles": [
+          "rival-limit"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/rival-hangover-0.wav",
+        "name": "rival-hangover-0",
+        "roles": [
+          "rival-hangover"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/rival-blind-0.wav",
+        "name": "rival-blind-0",
+        "roles": [
+          "rival-blind"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/rival-ban-0.wav",
+        "name": "rival-ban-0",
+        "roles": [
+          "rival-ban"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/rival-decree-0.wav",
+        "name": "rival-decree-0",
+        "roles": [
+          "rival-decree"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/rival-last-0.wav",
+        "name": "rival-last-0",
+        "roles": [
+          "rival-last"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/rival-favor-0.wav",
+        "name": "rival-favor-0",
+        "roles": [
+          "rival-favor"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/rival-combo-0.wav",
+        "name": "rival-combo-0",
+        "roles": [
+          "rival-combo"
+        ],
+        "phase": 999
+      },
+      {
+        "file": "voices/rival-first-0.wav",
+        "name": "rival-first-0",
+        "roles": [
+          "rival-first"
+        ],
+        "phase": 999
+      }
+    ],
+    "effects": {
+      "BottleChange": "audio/effects/BottleChange.wav",
+      "CheersReaction": "audio/effects/CheersReaction.wav",
+      "Drinking": "audio/effects/Drinking.wav",
+      "FocusGlass": "audio/effects/FocusGlass.wav",
+      "TrickCardServe": "audio/effects/TrickCardServe.wav",
+      "GainCoins": "audio/effects/GainCoins.wav",
+      "PutGlass": "audio/effects/PutGlass.wav",
+      "TrickBottle": "audio/effects/TrickBottle.wav",
+      "TrickCard": "audio/effects/TrickCard.wav",
+      "TrickRule": "audio/effects/TrickRule.wav",
+      "TrickCombo1": "audio/effects/TrickCombo1.wav",
+      "TrickCombo2": "audio/effects/TrickCombo2.wav",
+      "SealRule": "audio/effects/SealRule.wav",
+      "TakeTrickCard": "audio/effects/TakeTrickCard.wav",
+      "SelectGlass": "audio/effects/SelectGlass.wav"
+    },
+    "music": {
+      "bgm010": "audio/music/bgm010.wav",
+      "bgm020-1": "audio/music/bgm020-1.wav",
+      "bgm020-2": "audio/music/bgm020-2.wav",
+      "bgm020-4": "audio/music/bgm020-4.wav",
+      "bgm030-1": "audio/music/bgm030-1.wav",
+      "bgm030-2": "audio/music/bgm030-2.wav",
+      "bgm030-4": "audio/music/bgm030-4.wav",
+      "bgm040-1": "audio/music/bgm040-1.wav",
+      "bgm040-2": "audio/music/bgm040-2.wav",
+      "bgm040-4": "audio/music/bgm040-4.wav",
+      "bgm050-1": "audio/music/bgm050-1.wav",
+      "bgm050-2": "audio/music/bgm050-2.wav",
+      "bgm050-4": "audio/music/bgm050-4.wav",
+      "bgm060_1": "audio/music/bgm060_1.wav",
+      "bgm060_2": "audio/music/bgm060_2.wav",
+      "bgm060_4": "audio/music/bgm060_4.wav",
+      "bgm070": "audio/music/bgm070.wav",
+      "bgm080": "audio/music/bgm080.wav",
+      "bgm090": "audio/music/bgm090.wav",
+      "bgm100": "audio/music/bgm100.wav",
+      "bgm110": "audio/music/bgm110.wav",
+      "bgm120": "audio/music/bgm120.wav",
+      "bgm130": "audio/music/bgm130.wav",
+      "bgm140": "audio/music/bgm140.wav",
+      "bgm150_2": "audio/music/bgm150_2.wav",
+      "bgm160": "audio/music/bgm160.wav",
+      "bgm170": "audio/music/bgm170.wav",
+      "bgm180": "audio/music/bgm180.wav",
+      "bgm190": "audio/music/bgm190.wav",
+      "bgm200": "audio/music/bgm200.wav",
+      "bgm210": "audio/music/bgm210.wav"
+    },
+    "duel": {
+      "cards": {
+        "back": "cards/back.png",
+        "check-1": "cards/check-1.png",
+        "check-2": "cards/check-2.png",
+        "check-3": "cards/check-3.png",
+        "check-4": "cards/check-4.png",
+        "two-1": "cards/two-1.png",
+        "two-2": "cards/two-2.png",
+        "two-3": "cards/two-3.png",
+        "two-4": "cards/two-4.png",
+        "calm-1": "cards/calm-1.png",
+        "calm-2": "cards/calm-2.png",
+        "calm-3": "cards/calm-3.png",
+        "calm-4": "cards/calm-4.png",
+        "flip-1": "cards/flip-1.png",
+        "flip-2": "cards/flip-2.png",
+        "flip-3": "cards/flip-3.png",
+        "flip-4": "cards/flip-4.png",
+        "bell-1": "cards/bell-1.png",
+        "bell-2": "cards/bell-2.png",
+        "bell-3": "cards/bell-3.png",
+        "bell-4": "cards/bell-4.png",
+        "kiss-1": "cards/kiss-1.png",
+        "kiss-2": "cards/kiss-2.png",
+        "kiss-3": "cards/kiss-3.png",
+        "kiss-4": "cards/kiss-4.png",
+        "break-1": "cards/break-1.png",
+        "break-2": "cards/break-2.png",
+        "break-3": "cards/break-3.png",
+        "break-4": "cards/break-4.png",
+        "bless-1": "cards/bless-1.png",
+        "bless-2": "cards/bless-2.png",
+        "bless-3": "cards/bless-3.png",
+        "bless-4": "cards/bless-4.png",
+        "reset-1": "cards/reset-1.png",
+        "reset-2": "cards/reset-2.png",
+        "reset-3": "cards/reset-3.png",
+        "reset-4": "cards/reset-4.png",
+        "dope-1": "cards/dope-1.png",
+        "dope-2": "cards/dope-2.png",
+        "dope-3": "cards/dope-3.png",
+        "dope-4": "cards/dope-4.png",
+        "liver-1": "cards/liver-1.png",
+        "liver-2": "cards/liver-2.png",
+        "liver-3": "cards/liver-3.png",
+        "liver-4": "cards/liver-4.png",
+        "drunk-1": "cards/drunk-1.png",
+        "drunk-2": "cards/drunk-2.png",
+        "drunk-3": "cards/drunk-3.png",
+        "drunk-4": "cards/drunk-4.png"
+      },
+      "sounds": {
+        "score.up.1": "audio/duel/score.up.1.wav",
+        "score.up.2": "audio/duel/score.up.2.wav",
+        "score.up.3": "audio/duel/score.up.3.wav",
+        "score.up.4": "audio/duel/score.up.4.wav",
+        "score.up.5": "audio/duel/score.up.5.wav",
+        "score.up.6": "audio/duel/score.up.6.wav",
+        "score.up.7": "audio/duel/score.up.7.wav",
+        "score.up.8": "audio/duel/score.up.8.wav",
+        "score.up.9": "audio/duel/score.up.9.wav",
+        "score.down.1": "audio/duel/score.down.1.wav",
+        "score.down.2": "audio/duel/score.down.2.wav",
+        "score.down.3": "audio/duel/score.down.3.wav",
+        "score.down.4": "audio/duel/score.down.4.wav",
+        "score.down.5": "audio/duel/score.down.5.wav",
+        "score.down.6": "audio/duel/score.down.6.wav",
+        "score.down.7": "audio/duel/score.down.7.wav",
+        "score.down.8": "audio/duel/score.down.8.wav",
+        "score.down.9": "audio/duel/score.down.9.wav",
+        "challenge.bonus": "audio/duel/challenge.bonus.wav",
+        "coin.flip": "audio/duel/coin.flip.wav",
+        "coin.settle": "audio/duel/coin.settle.wav",
+        "trick.check": "audio/duel/trick.check.wav",
+        "trick.bless": "audio/duel/trick.bless.wav",
+        "trick.two": "audio/duel/trick.two.wav",
+        "trick.bell": "audio/duel/trick.bell.wav",
+        "trick.bellFail": "audio/duel/trick.bellFail.wav",
+        "trick.break": "audio/duel/trick.break.wav",
+        "trick.calm": "audio/duel/trick.calm.wav",
+        "trick.dope": "audio/duel/trick.dope.wav",
+        "trick.reset": "audio/duel/trick.reset.wav",
+        "trick.flipWater": "audio/duel/trick.flipWater.wav",
+        "trick.flipSpirit": "audio/duel/trick.flipSpirit.wav",
+        "trick.kiss": "audio/duel/trick.kiss.wav",
+        "card.lost": "audio/duel/card.lost.wav",
+        "round.start": "audio/duel/round.start.wav",
+        "coins.lose": "audio/duel/coins.lose.wav",
+        "round.count": "audio/duel/round.count.wav",
+        "level.count": "audio/duel/level.count.wav"
+      }
+    },
+    "mouth": {
+      "STANDBY_A_TYPEA_01": [
+        "mouth/STANDBY_A_TYPEA_01-0.png",
+        "mouth/STANDBY_A_TYPEA_01-1.png",
+        "mouth/STANDBY_A_TYPEA_01-2.png"
+      ]
+    },
+    "stand": "portraits/stand.png",
+    "radio": "portraits/radio.png",
+    "captions": "captions.json"
+  }
+}

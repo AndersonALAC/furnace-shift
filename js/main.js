@@ -1,0 +1,1006 @@
+// World-space UI and real FSD use components. The game owns input, pickup and drinking.
+import * as R from "../../UE4SSL.JavaScript.Framework/js/main.js";
+import { lowerCupMs } from "./guest.js";
+import { localCharacter, recovery, localDrinks } from "./rig.js";
+import { barHud } from "./hud.js";
+import { makeStage } from "./stage.js";
+import { initial, names, physical, shell } from "./game.js";
+import { BEERS } from "./balance.js";
+import { ledger, profileKeys } from "./ledger.js";
+import {
+  cardCount,
+  padCenters,
+  sight,
+  inPlayArea,
+  tableView,
+  localEye,
+  handPlane,
+  menuPose,
+  handPoses,
+  componentPose,
+  animateFan,
+  tipPose,
+  cupTipPose,
+} from "./controls.js";
+import { menu } from "./menu.js";
+import { panel, active, cards, transition, intent, timer, freeze, resume, coinFace } from "./session.js";
+import { display, tag, face, tip } from "./screen.js";
+const safe = (f, d = null) => {
+  try {
+    return f() ?? d;
+  } catch (_) {
+    return d;
+  }
+};
+const valid = (o) => !!o && safe(() => o.IsValid(), false);
+const prop = (o, k) => (valid(o) ? safe(() => GetProperty(o, k)) : null);
+const call = (o, k, ...args) => __umgDispatchSync(o, k, ...args);
+const find = (path) => safe(() => StaticFindObject(path));
+const log = (x) => print("[Furnace] " + x);
+const baseDir = getGameDirectory() + "/Saved/SaveGames/Mods/FurnaceShift/";
+let game = initial();
+function account(pc) {
+  const lib = find("/Script/FSD.Default__GameFunctionLibrary");
+  const save =
+    safe(() => call(lib, "GetFSDSaveGame", pc)) ||
+    prop(
+      safe(() => call(lib, "GetGameInstance", pc)),
+      "SaveGame",
+    );
+  if (!valid(save)) return null;
+  const base = safe(() => call(find("/Script/FSD.Default__FSDSaveGame"), "GetSaveSlotName", 0), "");
+  const settings = safe(() =>
+    call(find("/Script/FSD.Default__FSDGameUserSettings"), "GetFSDGameUserSettings"),
+  );
+  const source =
+    safe(() => call(save, "GetSlotLoadedFrom")) || safe(() => call(settings, "GetCurrentUserSaveSlotName"));
+  return { save, ...profileKeys(base, source) };
+}
+function mountBook(r) {
+  const a = account(r.pc);
+  if (!a) throw Error("当前游戏存档未就绪");
+  const { save, slot, owner } = a;
+  const current = () => {
+    const b = account(r.pc);
+    return !!b && valid(save) && name(save) === name(b.save) && b.slot === slot && b.owner === owner;
+  };
+  const book = ledger({
+    owner,
+    slot,
+    current,
+    read: (k) => readFile(baseDir + k),
+    write: (k, t) => writeFile(baseDir + k, t),
+    balance: () => (slot && current() ? call(save, "GetCredits") : null),
+    revision: () => prop(save, "SaveToDiskCounter"),
+    change: (n) => {
+      if (!current()) throw Error("当前游戏存档已切换");
+      if (n > 0) call(save, "AddCredits", n);
+      else if (!call(save, "HasCredits", -n) || !call(save, "TryDeductCredits", -n))
+        throw Error("扣款未确认，请核对余额");
+    },
+    flush: () => call(save, "SaveToDisk"),
+  });
+  game = book.load();
+  r.book = book;
+  r.current = current;
+  Object.assign(r.meta, panel(game));
+  r.hand = cards(game, r.meta);
+  r.dirty = true;
+}
+function bookError(r, e) {
+  r.stage?.interrupt(false);
+  log("酒局暂停 " + String(e));
+  clearFocus(r);
+  setOrders(r, false);
+  dropOwn(r);
+  finishPour(r);
+  clearCups(r);
+  r.book = null;
+  r.hand = [];
+  r.dirty = true;
+  Object.assign(r.meta, panel(), {
+    error: /^[\u3400-\u9fff]/.test(e.message) ? e.message : "暂时无法读写酒局",
+  });
+}
+function reload(r) {
+  try {
+    mountBook(r);
+  } catch (e) {
+    bookError(r, e);
+  }
+}
+let room = null,
+  travel = false,
+  next = 0;
+const barPath = "/Game/GameElements/Bar/BP_SpaceRig_Bartender.BP_SpaceRig_Bartender_C";
+const mugPath = "/Game/GameElements/Bar/Drinkables/";
+const pourPath = "/Game/LevelElements/Spacerig/Bar/Bartender/ANIM_Drone_Bartender_Pour01_Montage";
+const name = (o) => (valid(o) ? safe(() => o.GetName(), "") : "");
+const transform = (pos, rotate = true) => ({
+  Rotation: { X: 0, Y: 0, Z: rotate ? -0.70710678 : 0, W: rotate ? 0.70710678 : 1 },
+  Translation: pos,
+  Scale3D: { X: 1, Y: 1, Z: 1 },
+});
+// A failed StaticFindObject scans the live UObject table. Resolve uncached
+// sounds and artwork by package first. Generated classes are already resident
+// in the rig and need the _C export. Let Unreal manage residency. In
+// particular don't retain a JS reference to a collected sound or texture.
+function asset(pkg, type) {
+  const blueprint = type === "BlueprintGeneratedClass" || type === "WidgetBlueprintGeneratedClass",
+    n = pkg.slice(pkg.lastIndexOf("/") + 1) + (blueprint ? "_C" : "");
+  const full = pkg + "." + n;
+  let obj = blueprint ? find(full) : null;
+  if (!valid(obj)) {
+    const helpers = find("/Script/AssetRegistry.Default__AssetRegistryHelpers");
+    obj = safe(() =>
+      call(helpers, "GetAsset", {
+        ObjectPath: full,
+        PackageName: pkg,
+        PackagePath: pkg.slice(0, pkg.lastIndexOf("/")),
+        AssetName: n,
+        AssetClass: type,
+      }),
+    );
+    if (!valid(obj)) obj = find(full);
+  }
+  if (!valid(obj)) throw Error("未找到资源 " + full);
+  return obj;
+}
+const anchor = { X: 0, Y: 0 };
+const zero = { Top: 0, Left: 0, Bottom: 0, Right: 0 };
+// These panels are flat, ordered lists. Retain their native controls and
+// apply deltas on the current tick, without invalidating every mounted mod.
+const sameColor = (a, b) => a === b || (a && b && a.R === b.R && a.G === b.G && a.B === b.B && a.A === b.A);
+const rowType = (row) =>
+  row.accept || row.art || row.beer || row.mark ? "Image" : row.text != null ? "Label" : "Fill";
+function rowTexture(row) {
+  if (row.art) {
+    const privateArt = room.stage.cardArt(row.art);
+    if (valid(privateArt)) return privateArt;
+    if (!row.beer) return asset("/Game/FurnaceShift/T_Ink_Query", "Texture2D");
+  }
+  if (row.beer) {
+    if (
+      row.cardIcon &&
+      (!room.meta.portraitTheme || (room.stage.useDuelIcons && BEERS[row.beer].card === row.cardIcon))
+    ) {
+      const alternate = room.stage.icon(row.beer);
+      if (valid(alternate)) return alternate;
+    }
+    const icon = safe(() => asset(BEERS[row.beer].icon, "Texture2D"));
+    if (icon) return icon;
+    // If an update renamed a stock label, never leave the previous beer
+    // on the new card. Its name and effect are still available on aim.
+    log("缺少酒标，使用问号 " + row.beer);
+    return asset("/Game/FurnaceShift/T_Ink_Query", "Texture2D");
+  }
+  return (
+    (row.source && room.stage.number(row.source)) ||
+    asset("/Game/FurnaceShift/T_Ink_" + row.mark, "Texture2D")
+  );
+}
+function paintRow(cell, row) {
+  const old = cell.last;
+  const props = {};
+  if (cell.newSlot || !old || row.x !== old.x || row.y !== old.y || row.w !== old.w || row.h !== old.h) {
+    props.slot = {
+      anchors: { Minimum: anchor, Maximum: anchor },
+      position: { X: row.x, Y: row.y },
+      size: { X: row.w, Y: row.h },
+      alignment: anchor,
+    };
+  }
+  if (cell.type === "Image") {
+    if (!sameColor(row.tint, old?.tint)) props.tint = row.tint;
+  } else {
+    if (!old) props.padding = zero;
+    if (!sameColor(row.paper, old?.paper)) props.brushColor = row.paper;
+  }
+  if (Object.keys(props).length) R.applyPropsPartial(cell.widget, cell.type, props, cell.slot, "CanvasPanel");
+  if (cell.text) {
+    const label = {};
+    if (!old) {
+      label.justify = 1;
+      label.slot = { hAlign: 2, vAlign: 2 };
+    }
+    if (row.text !== old?.text) label.text = row.text;
+    if (row.size !== old?.size) label.fontSize = row.size;
+    if (!sameColor(row.fg, old?.fg)) label.color = row.fg;
+    if (Object.keys(label).length)
+      R.applyPropsPartial(cell.text, "TextBlock", label, cell.textSlot, "Border");
+  }
+  if (cell.type === "Image" && row.key !== old?.key) {
+    if (row.accept) row.accept(cell.widget);
+    else call(cell.widget, "SetBrushFromTexture", rowTexture(row), false);
+  }
+  cell.newSlot = false;
+  cell.last = row;
+}
+function screen(part, render, reuse = false) {
+  const w = NewUObject(find("/Script/UMG.UserWidget"), FindFirstOf("GameInstance"));
+  w.AddToRoot();
+  let host;
+  const cells = [];
+  // The menu alternates between a full list and a compact status strip.
+  // Reuse its native widgets, while keeping the draw order of each page.
+  const spare = reuse ? { Fill: [], Label: [], Image: [] } : null;
+  const release = (widget) => {
+    if (valid(widget)) safe(() => widget.RemoveFromRoot());
+  };
+  // Canvas children draw in insertion order. Replace only the suffix when
+  // the kinds change, for example a second digit appearing in a score.
+  const trim = (length, unloading = false, retire = false) => {
+    while (cells.length > length) {
+      const c = cells.pop();
+      if (!unloading && valid(c.widget)) safe(() => R.removeChild(host, c.widget));
+      if (spare && !retire) spare[c.kind].push(c);
+      else {
+        release(c.text);
+        release(c.widget);
+      }
+    }
+  };
+  const remove = (unloading = false) => {
+    if (!unloading && valid(part)) safe(() => call(part, "SetWidget", null));
+    trim(0, unloading, true);
+    if (spare)
+      for (const pool of Object.values(spare))
+        for (const c of pool.splice(0)) {
+          release(c.text);
+          release(c.widget);
+        }
+    release(host);
+    release(w);
+  };
+  const update = () => {
+    const rows = render();
+    if (!rows?.length) return; // hidden components can reuse the existing controls
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i],
+        kind = rowType(row);
+      if (cells[i]?.kind !== kind) {
+        trim(i);
+        const type = kind === "Image" ? "Image" : "Border";
+        const c = spare?.[kind].pop() || { kind, type, widget: R.createWidget(w, type) };
+        cells.push(c);
+        c.slot = R.addChildToPanel(host, c.widget, "CanvasPanel");
+        c.newSlot = true;
+        if (kind === "Label" && !c.text) {
+          c.text = R.createWidget(w, "TextBlock");
+          c.textSlot = R.addChildToPanel(c.widget, c.text, "Border");
+        }
+      }
+      paintRow(cells[i], row);
+    }
+    trim(rows.length);
+  };
+  try {
+    host = R.createWidget(w, "CanvasPanel");
+    __umgSetUserWidgetRoot(w, host);
+    update();
+    call(part, "SetWidget", w);
+    return { remove, update };
+  } catch (e) {
+    remove();
+    throw e;
+  }
+}
+
+const connection = { valid, prop, call };
+function makePrivate(actor) {
+  // Even in a solo lobby a peer can join before the next deal. Change
+  // only the transient instance, before BeginPlay adds it to replication.
+  if (prop(actor, "bReplicates") === true) SetProperty(actor, "bReplicates", false);
+}
+function setup(lib, pc, bar, pawn, viewport) {
+  const origin = call(bar, "K2_GetActorLocation");
+  if (!Number.isFinite(origin?.Z)) return;
+  const pos = { X: origin.X - 10.39, Y: origin.Y - 28.25, Z: origin.Z + 93.45 };
+  const cls = asset("/Game/FurnaceShift/BP_BarScore", "BlueprintGeneratedClass");
+  const glass = asset(mugPath + "BP_BarGlass_OilyOafBrew", "BlueprintGeneratedClass");
+  const held = asset(mugPath + "ITM_BarGlass_Item_OilyOafBrew", "BlueprintGeneratedClass");
+  const instant = find("/Script/FSD.InstantUsable");
+  const use = prop(pawn, "UseComponentNew"),
+    inv = prop(pawn, "InventoryComponent"),
+    orders = prop(bar, "BarUsable");
+  if (!valid(use) || !valid(inv) || !valid(orders)) return;
+  const tr = transform(pos);
+  const deferred = call(lib, "BeginDeferredActorSpawnFromClass", pc, cls, tr, 1, null);
+  if (!valid(deferred)) throw Error("无法建立记分板");
+  makePrivate(deferred);
+  const actor = call(lib, "FinishSpawningActor", deferred, tr);
+  const r = (room = {
+    lib,
+    pc,
+    viewport,
+    bar,
+    pawn,
+    pos,
+    actor,
+    glass,
+    held,
+    instant,
+    inv,
+    use,
+    orders,
+    meta: panel(),
+    ui: [],
+    tags: [],
+    plates: [],
+    faces: [],
+    lifts: [],
+    poses: [],
+    transforms: [],
+    tipRows: [],
+    layout: { rows: [], links: [], strip: false },
+    styles: [],
+    recipes: [],
+    recipeNames: [],
+    cups: [],
+    hand: [],
+    locked: false,
+    near: false,
+    dirty: true,
+    shown: {},
+    bound: null,
+    dropAt: 0,
+    missingAt: 0,
+    checkAt: 0,
+    pawnAt: 0,
+    busy: false,
+    multi: false,
+    atTable: false,
+  });
+  const get = (k) => {
+    const c = prop(actor, k);
+    if (!valid(c)) throw Error("缺少组件 " + k);
+    return c;
+  };
+  r.action = call(actor, "AddComponentByClass", instant, true, transform({ X: 0, Y: 0, Z: 0 }, false), false);
+  SetProperty(r.action, "TurnOffAfterUse", true);
+  // CharacterUseComponent sorts smaller values first. BarUsable is 0,
+  // so even a very close terminal cannot steal our local E prompt.
+  SetProperty(r.action, "Priority", -1);
+  call(r.action, "SetCanUse", false);
+  // The generated Blueprint converts hard class references to UE soft classes.
+  // Recipes are per visit. The original beer definitions stay untouched.
+  SetProperty(actor, "GlassClass", glass);
+  SetProperty(actor, "HeldClass", held);
+  for (let i = 0; i < 3; i++) {
+    const d = NewUObject(find("/Script/FSD.DrinkableDataAsset"), FindFirstOf("GameInstance"));
+    d.AddToRoot();
+    r.recipes.push(d);
+    r.recipeNames.push(name(d));
+    SetProperty(d, "DrinkableName", "炉心 · " + names[i] + "杯");
+    SetProperty(d, "DrinkablePrice", 0);
+    SetProperty(d, "AlcoholStrength", 0);
+    SetProperty(actor, "ShiftRecipe", d);
+    call(actor, "InitShiftRecipe");
+    r.styles.push("unknown");
+    r.tags.push(get("Tag" + i));
+  }
+  if (r.recipeNames.some((n) => !n) || new Set(r.recipeNames).size !== 3) throw Error("试饮杯标识异常");
+  reload(r);
+  const guest = get("Guest");
+  r.stage = makeStage(r, guest, { call, find, asset, prop, valid, log });
+  r.drinks = localDrinks(r, { call, valid, prop, safe, find, asset, log });
+  r.recovery = recovery(r, { call, valid, prop, name, safe, log, find });
+  r.hud = barHud(r, { call, valid, prop, name, safe, log, rowTexture });
+  r.tip = get("Tip");
+  r.menuPanel = get("DuelMenu");
+  r.ui.push(screen(get("Score"), () => display(game, r.meta)));
+  for (let i = 0; i < 3; i++) {
+    r.ui.push(screen(r.tags[i], () => r.shown["tag" + i] && tag(game, i, r.meta)));
+  }
+  for (let i = 0; i < cardCount; i++) {
+    r.plates.push(get("Card" + i));
+    r.faces.push(get("CardFace" + i));
+    r.ui.push(
+      screen(r.faces[i], () =>
+        face(r.hand[i], r.meta.focus === "card:" + i, r.stage.portrait(r.hand[i]?.beer)),
+      ),
+    );
+  }
+  r.ui.push(screen(r.tip, () => r.tipRows));
+  r.ui.push(screen(guest, () => r.stage.rows));
+  r.ui.push(screen(r.menuPanel, () => r.layout.rows, true));
+  log("记分板就绪 " + JSON.stringify(pos));
+}
+function show(r, k, part, on) {
+  if (!!r.shown[k] === on) return;
+  call(part, "SetVisibility", on, false);
+  r.shown[k] = on;
+}
+// The mesh and its attached face animate together. Only changed transforms
+// cross the JS/UE boundary. Moving the camera alone never moves a card.
+// Translate in the camera's native tick, but keep the table's world axes.
+// Looking around must still let the reticle travel across the individual cards.
+function bindFan(r) {
+  if (r.fanOwner === r.pawn && valid(r.fan)) return true;
+  if (r.fanFailed === r.pawn) return false;
+  const camera = prop(r.pawn, "FirstPersonCamera");
+  if (!valid(camera)) return false;
+  const parts = [...r.plates, r.tip, r.menuPanel],
+    root = prop(r.actor, "RootComponent");
+  const origin = { X: 0, Y: 0, Z: 0 };
+  const attach = (child, parent) => {
+    if (call(child, "K2_AttachToComponent", parent, "None", 0, 0, 0, false) === false)
+      throw Error("无法附着手牌");
+  };
+  r.transforms = [];
+  try {
+    if (!valid(r.fan))
+      r.fan = call(
+        r.actor,
+        "AddComponentByClass",
+        find("/Script/Engine.SceneComponent"),
+        true,
+        transform(origin, false),
+        false,
+      );
+    attach(r.fan, camera);
+    call(r.fan, "SetAbsolute", false, true, true);
+    call(
+      r.fan,
+      "K2_SetRelativeLocationAndRotation",
+      origin,
+      { Pitch: 0, Yaw: -90, Roll: 0 },
+      false,
+      {},
+      true,
+    );
+    for (const part of parts) attach(part, r.fan);
+    r.fanOwner = r.pawn;
+    return true;
+  } catch (e) {
+    if (valid(root)) for (const part of parts) safe(() => attach(part, root));
+    r.fanOwner = null;
+    r.fanFailed = r.pawn;
+    log("手牌使用吧台坐标 " + e);
+    return false;
+  }
+}
+function setPose(r, index, component, pose, isTip = false) {
+  if (r.fanOrigin) pose = { ...pose, center: pose.center.map((v, k) => v - r.fanOrigin[k]) };
+  const old = r.transforms[index];
+  if (
+    old &&
+    Math.abs(old.scale - pose.scale) < 0.00005 &&
+    Math.abs(old.roll - pose.roll) < 0.015 &&
+    Math.abs(old.pitch - pose.pitch) < 0.015 &&
+    Math.abs(old.yaw - pose.yaw) < 0.015 &&
+    pose.center.every((n, i) => Math.abs(n - old.center[i]) < 0.012)
+  )
+    return;
+  const tr = componentPose(pose, isTip);
+  call(component, "K2_SetRelativeLocationAndRotation", tr.location, tr.rotation, false, {}, true);
+  if (!old || Math.abs(old.scale - pose.scale) > 0.00001) {
+    const s = pose.scale * (isTip ? 0.05 : 1);
+    call(component, "SetRelativeScale3D", { X: s, Y: s, Z: s });
+  }
+  r.transforms[index] = pose;
+}
+function presentHand(r, eye, look, now) {
+  const m = r.meta;
+  if (!r.hand.length && !r.tipRows.length && !r.layout.rows.length) {
+    r.poses = [];
+    r.lifts = [];
+    r.lastMotion = now;
+    return;
+  }
+  r.fanOrigin = bindFan(r) ? localEye(r.pos, eye) : null;
+  const plane = handPlane(r.pos, tableView(r.pos, eye));
+  if (r.layout.rows.length) setPose(r, cardCount + 1, r.menuPanel, menuPose(plane, r.layout.strip), true);
+  const dt = Math.min(65, Math.max(0, now - (r.lastMotion ?? now)));
+  r.lastMotion = now;
+  const amounts = animateFan(r.lifts, m.menu || m.suppressedTip === m.focus ? "" : m.focus, dt);
+  r.poses = handPoses(plane, r.hand, amounts);
+  for (const pose of r.poses) if (pose) setPose(r, pose.i, r.plates[pose.i], pose);
+  if (r.tipRows.length) {
+    const index = m.focus.startsWith("card:") ? Number(m.focus.slice(5)) : -1;
+    setPose(
+      r,
+      cardCount,
+      r.tip,
+      m.focus.startsWith("cup:") && game.phase === "play"
+        ? cupTipPose(plane, r.poses, look)
+        : index < 0
+          ? { ...tipPose(plane, null, look), center: plane.point(0, 17.7, 9), scale: plane.scale * 1.23 }
+          : tipPose(plane, r.poses[index], look),
+      true,
+    );
+  }
+}
+function refresh(r) {
+  r.hand = cards(game, r.meta);
+  const tags = active(game, r.meta) && ["play", "coin", "second", "held"].includes(game.phase);
+  for (let i = 0; i < 3; i++)
+    show(
+      r,
+      "tag" + i,
+      r.tags[i],
+      tags && game.broken !== i && game.selected !== i && !game.taken.includes(i),
+    );
+  for (let i = 0; i < cardCount; i++) {
+    show(r, "mesh" + i, r.plates[i], !!r.hand[i]);
+    show(r, "card" + i, r.faces[i], !!r.hand[i]);
+  }
+  r.layout = menu(game, r.meta, Date.now());
+  r.tipRows = tip(game, r.meta, r.hand, Date.now());
+  for (const ui of r.ui) ui.update();
+  show(r, "tip", r.tip, r.tipRows.length > 0);
+  show(r, "duel-menu", r.menuPanel, r.layout.rows.length > 0);
+  r.dirty = false;
+}
+function setOrders(r, lock) {
+  if (!lock) {
+    // Never reopen a terminal another system had already disabled.
+    if (r.locked && valid(r.orders)) call(r.orders, "SetCanUse", true);
+    r.locked = false;
+    return;
+  }
+  const open = prop(r.orders, "Usable");
+  if (open === true) {
+    call(r.orders, "SetCanUse", false);
+    r.locked = true;
+  }
+}
+function clearFocus(r) {
+  const old = r.bound;
+  r.bound = null;
+  if (old?.id === "bar-guard") r.hud?.guard(false);
+  if (!old || !valid(old.component)) return;
+  if (valid(r.use)) safe(() => call(r.use, "RemoveCustomUsableComponent", old.component));
+  if (valid(old.component)) safe(() => call(old.component, "SetCanUse", false));
+}
+function focus(r, want) {
+  const pick = want?.[0].startsWith("pickup:") ? Number(want[0].slice(7)) : -1;
+  const component = pick === -1 || r.multi ? r.action : r.cups[pick]?.use;
+  if (r.multi && pick >= 0) want = [want[0], "拿起酒杯"];
+  if (!want || !valid(component)) {
+    clearFocus(r);
+    return;
+  }
+  if (r.bound?.id === want[0] && r.bound.text === want[1] && r.bound.component === component) return;
+  clearFocus(r);
+  if (component === r.action) call(component, "SetUseText", want[1]);
+  call(component, "SetCanUse", true);
+  r.bound = { id: want[0], text: want[1], component, pick };
+  call(r.use, "AddCustomUsableComponent", component, 2);
+  if (want[0] === "bar-guard") r.hud?.guard(true);
+}
+function discard(r, i) {
+  const cup = r.cups[i];
+  r.cups[i] = null;
+  if (r.bound?.pick === i) clearFocus(r);
+  if (cup && valid(cup.actor)) safe(() => call(cup.actor, "K2_DestroyActor"));
+}
+function clearCups(r) {
+  for (let i = 0; i < 3; i++) discard(r, i);
+}
+function serve(r, i) {
+  const tr = transform({ ...r.pos, X: r.pos.X + padCenters[i] });
+  const id = shell(game, i),
+    style = BEERS[id];
+  // Every unknown cup has the same glass AND held-item class. Reveal
+  // swaps the two soft references on our own 0-alcohol, 0-credit recipe.
+  const glass = id === "unknown" ? r.glass : asset(mugPath + style.glass, "BlueprintGeneratedClass");
+  if (r.styles[i] !== id) {
+    const held = id === "unknown" ? r.held : asset(mugPath + style.held, "BlueprintGeneratedClass");
+    SetProperty(r.actor, "GlassClass", glass);
+    SetProperty(r.actor, "HeldClass", held);
+    SetProperty(r.actor, "ShiftRecipe", r.recipes[i]);
+    SetProperty(r.recipes[i], "DrinkableName", "炉心 · " + (id === "unknown" ? names[i] + "杯" : style.name));
+    call(r.actor, "InitShiftRecipe");
+    r.styles[i] = id;
+  }
+  const actor = call(r.lib, "BeginDeferredActorSpawnFromClass", r.pc, glass, tr, 1, null);
+  if (!valid(actor)) throw Error("无法放置酒杯");
+  makePrivate(actor);
+  const slot = (r.cups[i] = { actor, id });
+  SetProperty(actor, "DrinkableData", r.recipes[i]);
+  slot.actor = call(r.lib, "FinishSpawningActor", actor, tr);
+  slot.use = call(slot.actor, "GetComponentByClass", r.instant);
+  if (!valid(slot.use)) throw Error("酒杯不能交互");
+  call(slot.actor, "OnRep_DrinkableData");
+  call(slot.actor, "Fill");
+  if (r.multi) call(slot.actor, "SetActorEnableCollision", false);
+  call(slot.use, "SetCanUse", false);
+}
+function syncCups(r) {
+  for (let i = 0; i < 3; i++) {
+    if (!physical(game, i)) {
+      if (r.cups[i]) discard(r, i);
+      continue;
+    }
+    if (r.cups[i]?.id === shell(game, i) && valid(r.cups[i].actor)) continue;
+    discard(r, i);
+    serve(r, i);
+  }
+}
+function pour(r) {
+  // A full local theme handles its own table animation. Still fill the three real cups.
+  const montage = r.stage?.permanent ? null : safe(() => asset(pourPath, "AnimMontage"));
+  const instance = valid(montage) && safe(() => call(prop(r.bar, "BartenderMesh"), "GetAnimInstance"));
+  const duration =
+    valid(montage) && valid(instance)
+      ? safe(() => call(instance, "Montage_Play", montage, 1, 0, 0, false))
+      : null;
+  if (duration > 0) {
+    r.motion = { instance, montage };
+    r.meta.due = Math.max(r.meta.due, Date.now() + Math.round(1000 * duration));
+  }
+  for (let i = 0; i < 3; i++) serve(r, i);
+  log(r.stage?.permanent ? "本机主题摆杯" : "注杯动画 " + duration);
+}
+function finishPour(r) {
+  const motion = r.motion;
+  r.motion = null;
+  if (!motion || !valid(motion.instance) || !valid(motion.montage)) return;
+  safe(() => {
+    if (call(motion.instance, "Montage_IsPlaying", motion.montage))
+      call(motion.instance, "Montage_Stop", 0.16, motion.montage);
+  });
+}
+function carried(r) {
+  if (!valid(r.pawn) || !valid(r.inv) || !call(r.inv, "HasPickedUpItem"))
+    return r.drinks?.current() || { i: -1, foreign: false };
+  const item = call(r.pawn, "GetEquippedItem");
+  const id = name(prop(item, "DrinkableData"));
+  const i = id ? r.recipeNames.indexOf(id) : -1;
+  return { i, foreign: i < 0, full: i >= 0 ? prop(item, "IsFull") : null };
+}
+function dropOwn(r) {
+  r.drinks?.stop();
+  if (carried(r).i >= 0) call(r.inv, "DropPickedupItem");
+  r.dropAt = 0;
+}
+function removeBoard(unloading = false) {
+  const r = room;
+  room = null;
+  if (!r) return;
+  // A map hook can overlap destruction of the outgoing world. UE owns its
+  // actors, pawn inventory and jukebox. Only detach process-wide resources
+  // and rooted objects here. Never dispatch into a disappearing world.
+  if (!unloading) {
+    safe(() => setOrders(r, false));
+    safe(() => clearFocus(r));
+    safe(() => dropOwn(r));
+    finishPour(r);
+    clearCups(r);
+  }
+  r.hud?.reset(unloading);
+  r.stage?.remove(unloading);
+  for (const ui of r.ui) ui.remove(unloading);
+  if (!unloading && valid(r.actor)) safe(() => call(r.actor, "K2_DestroyActor"));
+  for (const d of r.recipes) if (valid(d)) safe(() => d.RemoveFromRoot());
+}
+function move(r, id, now) {
+  const m = r.meta,
+    prior = game.phase;
+  if (id === "retry") {
+    reload(r);
+    return true;
+  }
+  if (!r.book) return false;
+  const draft = JSON.parse(JSON.stringify(game)),
+    ui = { ...m };
+  if (id === "book") ui.credits = safe(() => r.book.balance());
+  const good = id === "resume" ? resume(draft, ui, now) : transition(draft, ui, id, now);
+  if (!good) return false;
+  try {
+    if (!r.current()) throw Error("当前游戏存档已切换");
+    if (!id.startsWith("pickup:") && id !== "putback" && JSON.stringify(draft) !== JSON.stringify(game))
+      r.book.commit(game, draft);
+    if (draft.phase === "result" && ui.booking) ui.credits = safe(() => r.book.balance());
+  } catch (e) {
+    bookError(r, e);
+    return false;
+  }
+  if (
+    id.startsWith("pickup:") &&
+    r.multi &&
+    carried(r).i < 0 &&
+    !r.drinks.grab(r.cups[draft.selected], draft.selected, now)
+  )
+    return false;
+  const cardPlayed = draft.played > game.played;
+  game = draft;
+  Object.assign(m, ui);
+  m.suppressedTip = cardPlayed && m.focus.startsWith("card:") ? m.focus : "";
+  if (prior !== game.phase || cardPlayed || id.startsWith("discard:") || id === "resume") r.lifts = [];
+  r.stage?.notify(cardPlayed ? "use" : id, now, game);
+  clearFocus(r);
+  if (id === "ready") r.motion = null;
+  if (prior === "reveal" && game.phase === "draw" && id === "next") r.hud.show(game, now);
+  if (prior === "draw" && game.phase !== "draw") r.hud.reset();
+  if (game.phase === "held") {
+    // Now owned by the native item or by our private first-person grip.
+    r.cups[game.selected] = null;
+    r.missingAt = 0;
+  }
+  if (id === "consume") r.dropAt = now + lowerCupMs;
+  if ((prior === "reveal" && game.phase !== "reveal") || (prior === "second" && game.phase === "play"))
+    dropOwn(r);
+  if (game.phase === "pour") pour(r);
+  else syncCups(r);
+  if (prior === "reveal" && id === "next" && game.phase === "result" && game.outcome === "loss") {
+    suspend(r, now);
+    r.recovery.begin(now);
+  }
+  r.hand = cards(game, m);
+  r.dirty = true;
+  log(
+    id +
+      " → " +
+      game.phase +
+      " #" +
+      game.turn +
+      " " +
+      game.you +
+      "/" +
+      game.bot +
+      " 第 " +
+      game.level +
+      " 场",
+  );
+  return true;
+}
+function suspend(r, now) {
+  r.atTable = false;
+  r.hud?.reset();
+  r.stage?.interrupt(true);
+  r.meta.noticeUntil = 0;
+  r.meta.suppressedTip = "";
+  setOrders(r, false);
+  clearFocus(r);
+  if (freeze(game, r.meta, now)) {
+    dropOwn(r);
+    finishPour(r);
+    clearCups(r);
+    r.missingAt = 0;
+    r.dirty = true;
+    log("酒局暂停 #" + game.turn);
+  }
+}
+function checkDrink(r, item, now) {
+  if (item.i >= 0) {
+    r.missingAt = 0;
+    if (game.phase === "play") move(r, "pickup:" + item.i, now);
+    if (game.phase === "held" && item.i === game.selected && item.full === false) move(r, "consume", now);
+    if (r.dropAt && now >= r.dropAt && item.full === false) dropOwn(r);
+  } else if (game.phase === "held") {
+    if (!r.missingAt) r.missingAt = now;
+    else if (now - r.missingAt >= 500) move(r, "putback", now);
+  }
+}
+function opened(lib) {
+  const vp = prop(
+    safe(() => FindFirstOf("GameEngine")),
+    "GameViewport",
+  );
+  if (!valid(vp)) return;
+  if (!/SpaceRig/i.test(call(lib, "GetCurrentLevelName", vp, true) || "")) return;
+  const pc = call(lib, "GetPlayerController", vp, 0),
+    cls = find(barPath);
+  if (!valid(pc) || !valid(cls)) return;
+  const bar = call(lib, "GetActorOfClass", pc, cls);
+  if (!valid(bar)) return;
+  const pawn = call(lib, "GetPlayerPawn", pc, 0);
+  if (localCharacter(pawn, connection)) setup(lib, pc, bar, pawn, vp);
+}
+// Class selection can replace the pawn without loading the map. Keep the
+// scoreboard and the frozen round, never bind input to a stale character.
+function playerReady(r, now) {
+  const live = valid(r.pawn) && valid(r.inv) && valid(r.use);
+  if (live && now < r.pawnAt) return true;
+  r.pawnAt = now + 450;
+  const owner = call(r.lib, "GetPlayerPawn", r.pc, 0);
+  const nextPawn = localCharacter(owner, connection) ? owner : null;
+  if (live && valid(nextPawn) && name(nextPawn) === name(r.pawn)) return true;
+  suspend(r, now);
+  r.meta.menu = false;
+  r.meta.focus = "";
+  if (r.dirty) refresh(r);
+  r.pawn = nextPawn;
+  r.use = prop(nextPawn, "UseComponentNew");
+  r.inv = prop(nextPawn, "InventoryComponent");
+  r.camera = null;
+  r.checkAt = 0;
+  return valid(r.use) && valid(r.inv);
+}
+function update() {
+  const now = Date.now();
+  if (travel || now < next) return;
+  if (!room) {
+    next = now + 1100;
+    const lib = find("/Script/Engine.Default__GameplayStatics");
+    if (valid(lib)) opened(lib);
+    return;
+  }
+  const r = room,
+    m = r.meta;
+  if (![r.pc, r.bar, r.actor, r.orders, r.action].every(valid)) {
+    removeBoard();
+    return;
+  }
+  if (!playerReady(r, now)) {
+    r.near = false;
+    next = now + 310;
+    return;
+  }
+  if (!valid(r.camera)) r.camera = call(r.lib, "GetPlayerCameraManager", r.pc, 0);
+  if (!valid(r.camera)) {
+    suspend(r, now);
+    if (r.dirty) refresh(r);
+    return;
+  }
+  const eye = call(r.camera, "GetCameraLocation");
+  const look = call(r.camera, "GetCameraRotation");
+  if (r.recovery.sample(now)) {
+    if (r.dirty) refresh(r);
+    r.stage?.update(game, eye, now);
+    next = now + 45;
+    return;
+  }
+  const lifted =
+    m.focus.startsWith("card:") && r.hand.length
+      ? handPoses(handPlane(r.pos, eye), r.hand, animateFan(r.lifts, m.focus, 0))
+      : null;
+  const view = sight(r.pos, eye, look, r.hand, lifted, m.focus, r.layout);
+  const live = active(game, m);
+  if (!view.near && !(live && inPlayArea(r.pos, eye))) {
+    if (r.near || live) {
+      // A sip and a step out of range may occur between the same two ticks.
+      if (active(game, m) && !m.menu) checkDrink(r, carried(r), now);
+      suspend(r, now);
+      r.near = false;
+      m.menu = false;
+      m.focus = "";
+      m.alert = "";
+      refresh(r);
+    }
+    // Keep the bartender facing approaching players, independent of the
+    // smaller distance at which the table itself accepts input.
+    if (r.stage?.permanent) {
+      r.stage.update(game, eye, now);
+      next = now + (Math.hypot(eye.X - r.pos.X, eye.Y - r.pos.Y) < 1100 ? 30 : 95);
+    } else next = now + 310;
+    return;
+  }
+  if (r.near !== view.near) {
+    r.near = view.near;
+    if (!r.near) clearFocus(r);
+    r.checkAt = 0;
+    r.dirty = true;
+  }
+  const menu = prop(r.pc, "bShowMouseCursor") === true || valid(prop(r.pc, "ActiveScreen"));
+  if (menu !== m.menu) {
+    if (menu) r.menuAt = now;
+    else {
+      if (m.due) m.due += now - r.menuAt;
+      if (r.dropAt) r.dropAt += now - r.menuAt;
+    }
+    m.menu = menu;
+    r.checkAt = 0;
+    r.dirty = true;
+  }
+  const used = r.bound?.component === r.action && prop(r.action, "Usable") === false;
+  if (used || now >= r.checkAt) {
+    const state = call(r.lib, "GetGameState", r.pc);
+    const shared = prop(state, "PlayerArray")?.length !== 1 || prop(r.pawn, "Role") !== 3;
+    if (shared !== r.multi) {
+      // Guests can arrive or leave after the pour. Keep the existing glasses
+      // and switch only those still on the counter, never a mug in hand.
+      for (const cup of r.cups)
+        if (cup && valid(cup.actor)) call(cup.actor, "SetActorEnableCollision", !shared);
+      r.multi = shared;
+    }
+    r.busy = call(r.bar, "HasUnclaimedDrinkables") === true;
+    r.checkAt = now + 420;
+  }
+  const useKey = r.drinks.update(now, menu);
+  const pressed = (used || useKey) && r.bound?.component === r.action ? r.bound.id : "";
+  const item = carried(r);
+  if (active(game, m) && !menu) checkDrink(r, item, now);
+  if ((!r.multi && r.busy) || item.foreign) suspend(r, now);
+  if (!active(game, m)) {
+    const reason =
+      !r.multi && r.busy
+        ? "请先取走吧台上的酒"
+        : item.foreign
+          ? "请先放下手中物品"
+          : !r.multi && !r.locked && prop(r.orders, "Usable") !== true
+            ? "酒吧正忙"
+            : "";
+    if (m.alert !== reason) {
+      m.alert = reason;
+      r.dirty = true;
+    }
+  }
+  if (pressed) {
+    clearFocus(r);
+    if (pressed !== "bar-guard" && !menu && !m.alert && view.focus === m.focus) move(r, pressed, now);
+  }
+  const blockedBoard = !!m.alert && !menu && view.focus === "board";
+  if (!!m.boardAlert !== blockedBoard) {
+    m.boardAlert = blockedBoard;
+    r.dirty = true;
+  }
+  if (m.noticeUntil && now >= m.noticeUntil) {
+    m.noticeUntil = 0;
+    r.dirty = true;
+  }
+  const aimed = menu || m.alert ? "" : view.focus;
+  if (aimed !== m.focus) {
+    m.focus = aimed;
+    m.suppressedTip = "";
+    r.dirty = true;
+  }
+  if (game.phase === "coin" && !menu) {
+    const side = coinFace(game, m, now);
+    if (m.side !== side) {
+      m.side = side;
+      r.dirty = true;
+    }
+  }
+  const auto = timer(game, m, now);
+  if (auto) move(r, auto, now);
+  let want = r.near && !r.recovery.sample(now) ? intent(game, m, m.focus, r.hand, r.layout.links) : null;
+  r.atTable = active(game, m);
+  // The bar terminal is shared. In co-op keep it available to teammates.
+  setOrders(r, !r.multi && (r.atTable || !!(want && m.focus === "board")));
+  if (r.multi && r.near && r.atTable && !menu && !want) {
+    // The thin strip in front of Lloyd also targets the shared terminal.
+    // Shadow it on *this player's* use component, without toggling anyone
+    // else's ability to order. A real table target always takes precedence.
+    const blocked = r.bound?.id === "bar-guard";
+    if (blocked || name(safe(() => call(r.use, "GetHoveringUsable"))) === name(r.orders))
+      want = ["bar-guard", ""];
+  }
+  focus(r, want);
+  // Fill() may enable pickup when the animation ends. Only the focused mug
+  // can be used, and while targeting a card every native pickup is disarmed.
+  for (let i = 0; i < 3; i++) {
+    const u = r.cups[i]?.use;
+    if (u && r.bound?.component !== u && prop(u, "Usable") === true) call(u, "SetCanUse", false);
+  }
+  r.hud.update(now);
+  r.stage?.update(game, eye, now);
+  if (r.dirty) refresh(r);
+  presentHand(r, eye, look, now);
+}
+function protectedUpdate() {
+  try {
+    update();
+  } catch (e) {
+    log("运行异常 " + e + " " + String(e.stack || "").slice(0, 280));
+    next = Date.now() + 6000;
+    removeBoard();
+  }
+}
+let scanAt = 0;
+function sample() {
+  const now = Date.now();
+  if (now < scanAt || travel || now < next) return;
+  const tween = room?.near && (room.hand.length || room.layout.rows.length || room.tipRows.length);
+  scanAt = now + (tween ? 16 : 32);
+  protectedUpdate();
+}
+// Register the host callback directly. With a JS wrapper the host restores
+// its shorter timer deadline before control returns to JS, so a slow frame
+// may interrupt the wrapper at the boundary even after sample() finishes.
+const tick =
+  typeof __withExecBudget === "function" ? __withExecBudget.bind(undefined, 12000, sample) : sample;
+RegisterLoadMapPreHook(() => {
+  travel = true;
+  removeBoard(true);
+});
+RegisterLoadMapPostHook(() => {
+  travel = false;
+  next = Date.now() + 900;
+});
+// A late frame can interrupt a one-shot callback before it queues its successor.
+// Let the engine own the repeating timer so the next sip always resolves.
+setInterval(tick, 16);
+log("炉心酒局已加载");

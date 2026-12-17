@@ -1,0 +1,33 @@
+炉心酒局 v{{VERSION}} 使用说明
+
+这个压缩包包含：
+- Furnace Shift v{{VERSION}}.zip：MintCat 本地导入包
+- FurnaceShift-Win64.zip：可选的手动安装包
+- ThemeKit：通用 Theme Pack 导入工具
+- 本说明和许可证
+
+安装基础模组
+1. 关闭《深岩银河》。
+2. 在 MintCat 中选择“添加 Mod → Local”，打开 Furnace Shift v{{VERSION}}.zip，
+   启用后重新集成。
+3. 启动游戏。
+
+手动安装时，把 FurnaceShift-Win64.zip 解压到
+Deep Rock Galactic\FSD，合并 Content 与 Binaries。
+
+可选：加载自己的本地主题
+- 没有本地主题时，模组使用《深岩银河》自带的酒保主题。
+- 主题素材不由本压缩包提供。准备自己的 Theme Pack 后，在 ThemeKit 文件夹
+  打开 PowerShell 7，运行：
+  .\Import-Theme.ps1 -Source '<Theme Pack 文件夹>'
+- 基本 Theme Pack 可以只放 idle.png 等少数动作文件。
+  完整 Theme Pack 支持 71 段动作、语音、音乐、卡面、口型、全身立绘和无线电。
+- 完整 Theme Pack 需要 PowerShell 7、FFmpeg 和 Node.js 22.15+。
+  当前版本的完整主题数据格式与旧版本不同，旧主题需要按新格式重新导入。
+- 接口、清单字段和示例见 ThemeKit\README.md 和 ThemeKit\theme-pack.example.json。
+
+说明
+- 本地主题写入 Deep Rock Galactic\FSD。独立输出可用 -Output。
+- 使用主题前请确认对素材有合法使用权。生成结果仅限本机个人、非商业使用，
+  不得转发或再分发。
+- 主题中的语音、字幕和完整界面依赖对应 Theme Pack 提供的数据。

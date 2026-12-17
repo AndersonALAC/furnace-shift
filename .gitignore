@@ -1,0 +1,18 @@
+# Local/private material: never commit extracted game assets or personal themes.
+/local/
+/scratch/
+/node_modules/
+
+# Build outputs outside the release directory
+/dist/
+*.zip
+!release/*.zip
+
+# Local tooling
+*.log
+.DS_Store
+Thumbs.db
+
+# Python bytecode cache
+__pycache__/
+*.pyc

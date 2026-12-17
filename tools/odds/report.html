@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>炉心酒局 · 下注与小费试算</title>
+<style>
+:root{color-scheme:dark;--bg:#0d191e;--back:#14272e;--rim:#31464d;--light:#f3ebd4;--mut:#a2bbc0;--mint:#69e4c5;--amber:#ffc158;--red:#ff987b;--mono:"Cascadia Mono","Consolas",monospace}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--light);margin:0;font:15px/1.6 "Microsoft YaHei UI","PingFang SC",sans-serif}
+main{width:min(1100px,94vw);margin:0 auto 42px}
+header{border-top:5px solid var(--amber);padding:24px 0 17px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1,h2,p,h3,figure,fieldset{margin:0}h1{font-size:clamp(24px,4vw,34px);font-weight:800;line-height:1.4;letter-spacing:.02em}
+h2{font-size:18px;line-height:1.4}h3{font-size:14px;font-weight:500;color:var(--mut)}
+p,small,figcaption{font-size:14px;color:var(--mut)}header span{color:var(--amber);font:700 12px var(--mono);letter-spacing:.18em}
+header b{font-size:13px;font-weight:500;color:var(--mint);border:1px solid #42786d;padding:5px 12px}
+form{display:flex;gap:24px;flex-wrap:wrap;align-items:end;padding:14px 20px 16px}
+form,.box{border:1px solid var(--rim);background:var(--back)}
+.box{padding:20px 22px}fieldset{border:none;min-width:0;padding:0;flex:1}fieldset:first-child{flex:1.18}
+legend{color:var(--mut);padding:0 0 6px;font-size:13px}
+select,button{cursor:pointer;font:600 15px "Microsoft YaHei UI",sans-serif;color:var(--light);border:1px solid var(--rim);background:#0f2026;padding:9px 14px;border-radius:2px;height:44px;width:100%}
+button{font:600 18px var(--mono);padding:6px 8px}button[aria-pressed=true]{background:var(--amber);color:#10222a;border-color:var(--amber)}
+select:hover,button:hover{border-color:var(--mint)}select:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.group{display:flex;gap:4px}
+.grid{display:grid;gap:14px;grid-template-columns:1.07fr 1fr;margin-top:14px}
+.big{color:var(--mint);font:700 clamp(39px,6vw,63px)/1.18 var(--mono);letter-spacing:-.05em;margin:8px 0 4px}
+main strong{font-weight:700;color:var(--light)}#desc{min-height:46px}
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding-top:17px;border-top:1px dashed var(--rim);margin-top:16px}
+.metrics b{font:600 26px var(--mono);display:block;margin-top:4px}
+#bar{display:flex;height:14px;gap:2px;margin:14px 0 8px;border-radius:2px;overflow:hidden}
+#bar span:first-child,.track i{background:var(--mint)}#bar span:nth-child(2){background:#90a7af}#bar span:last-child{background:var(--red)}
+.sides{display:flex;justify-content:space-between;gap:6px;font-size:13px;color:var(--mut)}
+.heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
+table{width:100%;border-collapse:collapse;margin:11px 0 8px;text-align:right;font-variant-numeric:tabular-nums}
+td,th{padding:8px 3px;border-bottom:1px solid var(--rim);white-space:nowrap}
+th{color:var(--mut);font-weight:500;font-size:13px}th:first-child,td:first-child{text-align:left}
+td{font:600 19px var(--mono)}td:first-child{font:500 14px "Microsoft YaHei UI",sans-serif}
+td small{display:block;color:var(--mut);font-size:12px;font-weight:400}
+.pos{color:var(--mint)}.neg{color:var(--red)}
+.gold{color:var(--amber)}.track{height:10px;background:#0b191f;margin:6px 0 13px}
+.track i{display:block;height:100%}#plain i{background:#93a9b3}
+figure{margin:16px 0 0}figure b{font:600 16px var(--mono)}
+#comparison{font-size:13px}.note{display:flex;gap:12px;margin:14px 0 0;align-items:flex-start}
+.note b{display:block;white-space:nowrap;color:var(--amber)}
+summary{cursor:pointer;color:var(--light);font-weight:700;font-size:16px}
+details{margin:15px 0;padding:13px 0;border-top:1px solid var(--rim);border-bottom:1px solid var(--rim)}details p{margin:10px 0}
+footer{font-size:12px;color:var(--mut);margin-top:14px}
+@media(max-width:770px){.grid{grid-template-columns:1fr}form{gap:12px}fieldset:first-child{flex:1 0 100%}header{padding:18px 0 10px}header b{display:none}.box{padding:16px}.note{flex-direction:column;gap:3px}}
+@media(max-width:480px){.group button{font-size:15px}form{padding:12px}.metrics b{font-size:22px}td{font-size:16px}.sides,th{font-size:12px}header span{font-size:11px}p{font-size:13px}}
+</style>
+<main>
+<header><div><span>FURNACE SHIFT / 01 &nbsp; · &nbsp; ODDS LAB</span><h1>炉心酒局 · 下注与小费试算</h1></div><b>离线规则提案　·　游戏内信用点</b></header>
+<form>
+<fieldset><legend><label for="policy">模拟打法</label></legend><select id="policy"></select></fieldset>
+<fieldset><legend>每局投入</legend><div id="stakes" class="group"></div></fieldset>
+<fieldset><legend>连续玩几局</legend><div id="length" class="group"></div></fieldset>
+</form>
+<div class="grid">
+<section class="box" aria-live="polite">
+<h3 id="above"></h3><div id="profit" class="big"></div>
+<p id="desc"></p>
+<div class="metrics">
+<div><h3>累计净收益的中位数</h3><b id="median"></b></div>
+<div><h3>累计盈利概率</h3><b id="up"></b></div>
+<div><h3>第 10 百分位</h3><b id="bad"></b></div>
+<div><h3>第 90 百分位</h3><b id="good"></b></div></div>
+</section>
+<section class="box">
+<div class="heading"><h2>单局结账单</h2><small>净收益 / 发生概率</small></div>
+<table><thead><tr><th>结果</th><th>没亮灯</th><th>亮一盏</th><th>亮两盏</th></tr></thead><tbody id="matrix"></tbody></table>
+<p id="tip"></p>
+</section></div>
+<div class="grid">
+<section class="box">
+<h2>把赢局和赚钱分开看</h2>
+<div id="bar"><span></span><span></span><span></span></div>
+<div id="shares" class="sides"></div>
+<div class="metrics">
+<div><h3>剔除平局的胜率</h3><b id="decisive"></b></div>
+<div><h3>单局净赚的概率</h3><b id="paid"></b></div>
+</div><div class="note"><p id="lamp"></p></div>
+</section>
+<section class="box">
+<h2 id="compare"></h2>
+<figure><div class="heading"><figcaption>小费锁定，胜平负都发</figcaption><b class="pos" id="keepPercent"></b></div><div class="track" id="keep"><i></i></div></figure>
+<figure><div class="heading"><figcaption id="plainText"></figcaption><b id="flatPercent"></b></div><div class="track" id="plain"><i></i></div></figure>
+<p id="comparison"></p>
+</section>
+</div>
+<div class="box note"><b>怎样点亮小费灯</b><p>本轮用了牌，酒保醉度的变化值减去你的变化值至少为 2。线圈须实际提高酒保那杯的杯值，隔热层须挡到烈酒。每轮最多亮一盏，全局最多两盏。小费锁定到结算，平局或输局也保留。</p></div>
+<details><summary>查看规则和统计口径</summary>
+<p>玩家上限 15，酒保 16。每局先选注额再抽一种特酿。每轮展示酒单、洗杯、发两张当下可用的牌，最多打一张。未用的牌轮末作废，整局最多打三次。双方醉度在结算时一起更新，单人单轮最多增加 9 点。双方同时到上限或十轮后均未到上限算平局。</p>
+<p>胜负按等额下注结算，平局退本金。灯一和灯二分别付下注额的 40% 和 30%。另一种比较方案只在赢局发钱，胜净赚 __FLAT__%，输净亏 100%。两方案按同一打法比较，只有“看杯值打牌”的两组平均收益特意对齐。</p>
+<p>使用有限轮次动态规划，枚举酒单、牌组和未知杯位。模型只能利用桌面已经公布的信息。连续多局按相同注额、相同打法、各局独立且余额足够算。区间分位反映随机性，实际结果可能在范围以外。</p>
+</details>
+<footer>这是本地数值模型，和实际玩家统计会有差异。页面不连接游戏，不读写存档。下注方案尚未装入 v0.2.0。</footer>
+</main>
+<script>
+const rows=/*DATA*/[], $=s=>document.getElementById(s);
+const ways={blind:"完全不出牌，随机拿杯，炉满泄压。",auto:"随机用一张可用牌，矿灯只喝亮杯，线圈避开标记杯。",simple:"最大杯不到 5 就省牌。杯值差至少 4，先用矿灯找 4 点及以下的酒。没用灯且 9 点只会灌倒自己时就开阀。其余先防护再降醉，最后才用线圈。",pace:"先看这一轮谁会醉倒，再比较双方剩余酒量，留一点出牌机会。炉压满就泄压。",duel:"在能看到的信息内，尽量提高赢局概率与输局概率之差。",cash:"一起考虑后续杯值、小费和剩余出牌次数，尽量提高长期净收益。"};
+const pct=n=>(n*100).toFixed(1)+"%";
+const fmt=n=>n.toLocaleString("zh-Hans",{maximumFractionDigits:1,signDisplay:"exceptZero"});
+let stake=100,n=5;
+function update(){
+ const a=rows[$("policy").selectedIndex],s=a.series[n],f=a.flat[n],r=stake/100;
+ $("profit").textContent=fmt(s.mean*r);
+ $("profit").style.color=s.mean<0?"var(--red)":"var(--mint)";
+ $("above").textContent=n+" 局预期净收益　/　信用点";
+ $("desc").textContent=ways[a.policy];
+ $("up").textContent=pct(s.up);$("median").textContent=fmt(s.median*r);
+ $("bad").textContent=fmt(s.p10*r);$("good").textContent=fmt(s.p90*r);
+ $("matrix").innerHTML=["赢","平","输"].map((name,i)=>"<tr><td>"+name+"</td>"+[0,40,70].map((tip,j)=>{
+  const money=([100,0,-100][i]+tip)*r,p=a.joint[i*3+j];
+  return '<td class="'+(money>0?'pos':money<0?'neg':'')+'">'+fmt(money)+'<small>'+pct(p)+'</small></td>';
+ }).join("")+"</tr>").join("");
+ $("tip").textContent="每局押 "+stake+"，两盏灯先后锁定 "+40*r+" 和 "+30*r+"。亮满后即使输了也只亏 "+30*r+"。";
+ const parts=[a.win,a.draw,a.loss];
+ [...$("bar").children].forEach((x,i)=>x.style.flex=parts[i]);
+ $("shares").innerHTML=["胜","平","负"].map((t,i)=>"<span>"+t+" "+pct(parts[i])+"</span>").join("");
+ $("paid").textContent=pct(a.series[1].up);$("decisive").textContent=pct(a.decisive);
+ $("lamp").textContent="亮至少一盏的概率为 "+pct(a.first)+"，亮满为 "+pct(a.second)+"。平局保留小费，所以平局也可能有净收益。";
+ $("compare").textContent=n+" 局后累计盈利的概率";
+ $("keepPercent").textContent=pct(s.up);$("flatPercent").textContent=pct(f.up);
+ $("keep").firstChild.style.width=pct(s.up);$("plain").firstChild.style.width=pct(f.up);
+ $("plainText").textContent="仅胜负，赢局净赚 "+__FLAT__*r;
+ $("comparison").textContent="打法不变。小费方案和仅胜负方案的每局预期净收益分别为 "+fmt(a.series[1].mean*r)+" 和 "+fmt(a.flat[1].mean*r)+"。";
+}
+rows.forEach(a=>$("policy").add(new Option(a.name,a.policy)));$("policy").value="pace";$("policy").onchange=update;
+function buttons(id,values,start,change){
+ const group=$(id);
+ values.forEach(v=>{
+  const b=document.createElement("button");b.type="button";b.textContent=v;b.setAttribute("aria-pressed",v===start);
+  b.onclick=()=>{for(const el of group.children)el.setAttribute("aria-pressed",el===b);change(v);update()};
+  group.appendChild(b);
+ });
+}
+buttons("stakes",[100,300,500],100,v=>stake=v);buttons("length",[1,5,10],5,v=>n=v);update();
+</script>
+</html>

@@ -1,0 +1,6 @@
+{
+ "FileVersion":3,"EngineAssociation":"4.27",
+ "Modules":[{"Name":"TapTools","Type":"Editor","LoadingPhase":"Default"}],
+ "Plugins":[{"Name":"SteamVR","Enabled":false},{"Name":"OculusVR","Enabled":false},{"Name":"OpenXR","Enabled":false}],
+ "TargetPlatforms":["WindowsNoEditor"]
+}
