@@ -6,7 +6,7 @@ import { bonus, mixtureCost, ruleCost } from "./duel.js";
 import { walletDelta } from "./exchange.js";
 import { coinFace } from "./session.js";
 import { custom, title, nextTheme } from "./guest.js";
-import { line, fill, print } from "./screen.js";
+import { line, fill } from "./screen.js";
 const c = (R, G, B, A = 1) => ({ R, G, B, A });
 const paper = c(0.008, 0.002, 0.006),
   rim = c(0.215, 0.056, 0.081),
@@ -217,43 +217,36 @@ export function menu(s, m, now = 0) {
   if (!["play", "draw", "discard", "second", "pour", "reveal"].includes(s.phase)) return page;
   // A low, narrow strip belongs to the menu. It is never a selectable card.
   page.strip = true;
-  let hint =
-    s.phase === "discard"
-      ? "超出 " + (s.hand.length - HAND_LIMIT) + " 张 · 左键两次弃牌"
-      : s.phase === "draw"
-        ? s.drawn.length
-          ? "抽到 " + s.drawn.map((k) => CARDS[k].name).join("、")
-          : "没有新牌"
-        : s.phase === "second"
-          ? "第一杯已喝完"
-          : s.phase === "pour"
-            ? "洗杯中    +" + s.bonus + " 枚"
-            : s.phase === "reveal"
-              ? s.outcome === "draw"
-                ? "平局 · 恢复手牌，本场重开"
-                : "饮酒结算"
-              : s.target >= 0
-                ? CARDS[s.hand[s.target].id].name + " · 左键指定酒杯"
-                : s.taken.length
-                  ? "再选一杯"
-                  : s.final?.id === "bell"
-                    ? s.both
-                      ? "错乱成功 · 酒保喝两杯"
-                      : "错乱失败 · 酒保喝一杯"
-                    : s.final
-                      ? "请选杯"
-                      : s.allowed
-                        ? "本轮仅可使用" + CARDS[s.allowed].name
-                        : ruleNames(s) ||
-                          (s.you === 0 && s.turn === 1 ? "左键选牌 · E 拿杯 · 左键喝酒" : "瞄准手牌或酒杯");
-  if (s.phase === "play" && s.target < 0 && m.noticeUntil > now) hint = "冷静 ×3  ·  自我亵渎";
+  // Let the objects identify the action. Keep this rail for numbers,
+  // persistent rules and their outcomes, never a rolling input tutorial.
   const paging = s.hand.length > 6 && s.phase === "discard";
-  box("base", 62, 689, 1756, 122, paper);
-  box("rim", 62, 689, 1756, 4, rim);
-  label("round", 66, 702, 350, 94, s.level + "/99  ·  回合 " + s.turn, 36, blush);
-  label("msg", 410, 702, 918, 94, hint, 40, ivory);
+  let detail = "";
+  if (s.phase === "play") {
+    if (m.noticeUntil > now) detail = "冷静 ×3  ·  自我亵渎";
+    else if (s.final?.id === "bell") detail = s.both ? "错乱成功 · 酒保喝两杯" : "错乱失败 · 酒保喝一杯";
+    else detail = s.allowed ? "限定 · " + CARDS[s.allowed].name : ruleNames(s);
+  } else if (s.phase === "discard") detail = "−" + (s.hand.length - HAND_LIMIT);
+  else if (s.phase === "pour" && s.bonus) detail = "+" + s.bonus;
+  const full = !!detail || paging;
+  const start = full ? 62 : 462;
+  const accent = s.phase === "discard" ? coral : s.target >= 0 || m.armed >= 0 ? mint : rim;
+  box("base", start, 697, 1880 - start * 2, 114, paper);
+  box("rim", start, 697, 1880 - start * 2, 5, accent);
+  label("round", start + 5, 704, 350, 94, s.level + "/99  ·  回合 " + s.turn, 36, blush);
+  if (detail) label("msg", 413, 704, 902, 94, detail, 40, s.phase === "discard" ? coral : ivory);
+  else box("split", 868, 724, 4, 60, rim);
   if (paging)
     button("page", 1368, 698, 410, 104, "翻页  " + (m.page + 1) + "/" + Math.ceil(s.hand.length / 6));
-  else label("coins", 1326, 702, 486, 94, meter(s) + "    规则 " + Math.min(3, s.progress) + "/3", 34, gold);
+  else
+    label(
+      "coins",
+      1390 - start,
+      704,
+      486,
+      94,
+      meter(s) + "    规则 " + Math.min(3, s.progress) + "/3",
+      34,
+      gold,
+    );
   return page;
 }

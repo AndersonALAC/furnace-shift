@@ -13,6 +13,8 @@ import {
   handPlane,
   handPoses,
   animateFan,
+  castPose,
+  castMs,
   cardHeight,
   cardWidth,
   tipWidth,
@@ -22,8 +24,19 @@ import {
   cupTipPose,
   componentPose,
 } from "../js/controls.js";
-import { panel, active, transition, intent, clicks, cards, freeze, resume, timer } from "../js/session.js";
-import { display, tag, face, tip } from "../js/screen.js";
+import {
+  panel,
+  active,
+  transition,
+  intent,
+  clicks,
+  cards,
+  cupCue,
+  freeze,
+  resume,
+  timer,
+} from "../js/session.js";
+import { display, tag, marker, face, tip } from "../js/screen.js";
 import { models, fixture, screens } from "../art/models.mjs";
 
 function table() {
@@ -135,6 +148,47 @@ test("a focused card eases up, lowers on exit and never raises its neighbour", (
   const mixed = animateFan(raw, "card:3", 45);
   assert.ok(mixed[2] < 1 && mixed[3] > 0);
   assert.deepEqual(animateFan(raw, "", 220), [0, 0, 0, 0, 0, 0]);
+});
+test("an armed card stays raised and retains a first click on its lower edge", () => {
+  const plane = handPlane(center, eye);
+  for (const n of [1, 4, 6]) {
+    const hand = Array.from({ length: n }, () => ({}));
+    const rest = handPoses(plane, hand);
+    for (const p of rest) {
+      const chosen = hand.map((_, i) => ({ chosen: i === p.i, aside: i !== p.i }));
+      const pose = handPoses(plane, chosen)[p.i];
+      assert.ok(pose.y > p.y + 5 && pose.scale > p.scale);
+      const edge = p.center.map((v, k) => v - p.up[k] * cardHeight * p.scale * 0.46);
+      const id = "card:" + p.i;
+      assert.equal(aimAt(...edge, hand).focus, id);
+      const raised = handPoses(
+        plane,
+        chosen,
+        hand.map((_, i) => Number(i === p.i)),
+      );
+      assert.equal(aimAt(...edge, chosen, eye, raised, id).focus, id);
+      assert.notEqual(aimAt(...edge, chosen).focus, id, "leaving the card releases its original footprint");
+      for (const other of rest) {
+        assert.equal(aimAt(...other.center, chosen, eye, raised, id).focus, "card:" + other.i);
+      }
+    }
+  }
+});
+test("only a spent card flies, starting at its actual lift and ending on the applied cup or table", () => {
+  const plane = handPlane(center, eye);
+  const from = handPoses(plane, [{}, { chosen: true }], [0, 0.55])[1];
+  for (const target of [-1, 0, 1, 2]) {
+    const cast = { from, at: 850, target };
+    const start = castPose(plane, cast, 850);
+    assert.deepEqual(start.center, from.center);
+    assert.equal(start.scale, from.scale);
+    const mid = castPose(plane, cast, 850 + castMs / 2);
+    const end = castPose(plane, cast, 850 + castMs);
+    assert.ok(end.scale < mid.scale && mid.scale < start.scale);
+    assert.ok(mid.center[2] > (start.center[2] + end.center[2]) / 2);
+    const goal = target < 0 ? plane.point(0, 26, -14) : [padCenters[target], 0, 15];
+    assert.ok(end.center.every((v, k) => Math.abs(v - goal[k]) < 1e-6));
+  }
 });
 test("the cooked layout has a dark board, six portrait cards and a single independent tip", () => {
   assert.deepEqual(Object.keys(models), ["Board", "Till", "Card"]);
@@ -308,6 +362,68 @@ test("previews are separate, only owned cards can trigger an action, the aimed g
   assert.equal(s.phase, "mix");
   assert.deepEqual(cards(s, m), []);
 });
+test("coaster, rim and reticle shapes follow real pickup and card targets without step captions", () => {
+  const { s, m, act, aim, click } = table();
+  assert.ok(act("start:0"));
+  const cues = () => [0, 1, 2].map((i) => cupCue(s, m, i));
+  m.focus = "cup:1";
+  assert.deepEqual(cues(), ["off", "preview", "off"]);
+  assert.ok(act("lock"));
+  assert.deepEqual(cues(), ["off", "off", "off"]);
+  assert.ok(act("ready"));
+  s.you = 6;
+  s.hand = [{ id: "check" }, { id: "two" }];
+  s.cups[0].known = true;
+  assert.deepEqual(cues(), ["off", "take", "off"]);
+  assert.equal(aim(m.focus), "pickup:1");
+  assert.equal(marker(s, 1, m).filter((r) => r.key.startsWith("pip")).length, 2);
+  m.focus = "card:0";
+  const hover = face(cards(s, m)[0], true, true);
+  assert.equal(hover.filter((r) => r.overlay).length, 12);
+  assert.deepEqual(click(m.focus), ["arm:0"]);
+  const hand = cards(s, m);
+  assert.ok(hand[0].chosen && hand[1].aside);
+  const ready = face(hand[0], false, true);
+  assert.ok(ready.find((r) => r.key === "top-rim").h > hover.find((r) => r.key === "top-rim").h);
+  assert.deepEqual(cues(), ["dim", "target", "target"]);
+  assert.doesNotMatch(words([...tip(s, m, hand), ...menu(s, m).rows]), /左键|再点|瞄准|请选杯|拿杯/);
+  assert.deepEqual(click("cup:0"), []);
+  assert.ok(!marker(s, 0, m).some((r) => r.overlay));
+  m.focus = "cup:1";
+  assert.deepEqual(cues(), ["dim", "locked", "target"]);
+  assert.equal(aim(m.focus), undefined);
+  const corners = (i) => marker(s, i, m).filter((r) => r.key.startsWith("corner-"));
+  assert.equal(corners(1).length, 8);
+  assert.ok(corners(1)[0].w > corners(2)[0].w);
+  assert.deepEqual(click(m.focus), ["use:0", "apply:1"]);
+  assert.equal(s.played, 1);
+  assert.equal(cupCue(s, m, 1), "take");
+  m.focus = "card:0";
+  assert.deepEqual(click(m.focus), ["arm:0"]);
+  assert.deepEqual(cues(), ["dim", "dim", "dim"]);
+  assert.deepEqual(click(m.focus), ["use:0"]);
+  m.focus = "";
+  assert.deepEqual(cues(), ["ready", "ready", "ready"]);
+  for (const flag of ["paused", "menu", "alert", "error"]) {
+    assert.equal(cupCue(s, { ...m, [flag]: true }, 1), "off");
+  }
+});
+test("a hidden card never leaks its target type through the glass lights or marks before confirmation", () => {
+  const { s, m, act, click } = table();
+  for (const cmd of ["start:0", "lock", "ready"]) assert.ok(act(cmd));
+  s.you = 6;
+  s.hand = [{ id: "check", hidden: true }];
+  m.focus = "cup:1";
+  assert.deepEqual(click("card:0"), ["arm:0"]);
+  const view = () => [0, 1, 2].map((i) => [cupCue(s, m, i), marker(s, i, m)]);
+  const check = view();
+  s.hand[0].id = "two";
+  assert.deepEqual(view(), check);
+  s.hand[0].id = "check";
+  assert.deepEqual(click(m.focus), []);
+  assert.deepEqual(click("card:0"), ["use:0"]);
+  assert.equal(cupCue(s, m, 1), "locked");
+});
 test("no uninspected label, art or hint depends on cup order", () => {
   const { s, m, act } = table();
   m.theme = "local";
@@ -437,6 +553,34 @@ test("pause preserves the drink, reveal, timer and cards, including a fresh pane
     if (stage === "pour") act("ready");
     if (stage === "play" || stage === "held") act("pickup:1");
     if (stage === "held") act("consume");
+  }
+});
+test("both meters keep their original slots when the first point lands and when scores reset", () => {
+  const { s, m, act } = table();
+  assert.ok(act("start:0"));
+  const bars = (you, bot) => display(s, { ...m, shownScore: [you, bot, 22] }).filter((r) => r.paper);
+  const empty = bars(0, 0);
+  assert.equal(empty.length, 12);
+  for (const [you, bot] of [
+    [1, 0],
+    [1, 1],
+    [10, 11],
+    [1000, 2000],
+    [0, 0],
+  ]) {
+    const rows = bars(you, bot);
+    assert.deepEqual(
+      rows.map((r) => r.key),
+      empty.map((r) => r.key),
+    );
+    for (const [id, n] of [
+      ["l", bot],
+      ["r", you],
+    ]) {
+      const bar = rows.find((r) => r.key === id + "-meter");
+      assert.equal(bar.h > 0, n > 0);
+      assert.equal(bar.y + bar.h, 775);
+    }
   }
 });
 test("the scoreboard contains only scores and headings, even on payments, focus, alerts or results", () => {

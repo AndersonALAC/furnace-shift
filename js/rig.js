@@ -1,3 +1,5 @@
+import { padCenters } from "./controls.js";
+
 // Player 0 is the local human on both the host and a joining rig.
 // Simulated proxies are never a target for input, inventory or defeat.
 export function localCharacter(pawn, { valid, prop, call }) {
@@ -97,6 +99,78 @@ export function recovery(r, api) {
     },
   };
 }
+// Only glasses spawned for this table can acquire an outline. Use the
+// rig's existing stencil pass and keep a fallback light on the coaster for
+// low effects settings. The board owns the three local lights, never a mug.
+const amber = { R: 1, G: 0.54, B: 0.14, A: 1 };
+const aqua = { R: 0.04, G: 1, B: 0.82, A: 1 };
+const glow = {
+  preview: [amber, 5],
+  ready: [amber, 0.85],
+  take: [amber, 5],
+  target: [aqua, 2.1],
+  locked: [aqua, 9],
+};
+export function cupLights(r, { valid, prop, call, find, safe, log, transform }) {
+  const pads = padCenters.map(() => ({}));
+  function outline(pad, cup) {
+    const old = pad.mesh;
+    if (valid(old) && prop(old, "CustomDepthStencilValue") === 1) {
+      call(old, "SetRenderCustomDepth", false);
+      call(old, "SetCustomDepthStencilValue", pad.stencil);
+    }
+    pad.mesh = null;
+    if (!valid(cup?.actor)) return;
+    const mesh = call(cup.actor, "GetComponentByClass", find("/Script/Engine.SkeletalMeshComponent"));
+    if (!valid(mesh) || prop(mesh, "bRenderCustomDepth") !== false) return;
+    const stencil = prop(mesh, "CustomDepthStencilValue");
+    if (!Number.isInteger(stencil)) return;
+    pad.mesh = mesh;
+    pad.stencil = stencil;
+    call(mesh, "SetCustomDepthStencilValue", 1);
+    call(mesh, "SetRenderCustomDepth", true);
+  }
+  function create(i) {
+    const cls = find("/Script/Engine.PointLightComponent");
+    if (!valid(cls)) return null;
+    const p = { X: r.pos.X + padCenters[i], Y: r.pos.Y + 13, Z: r.pos.Z + 4 };
+    const lamp = call(r.actor, "AddComponentByClass", cls, true, transform(p, false), false);
+    if (!valid(lamp)) return null;
+    call(lamp, "SetVisibility", false, false);
+    call(lamp, "SetCastShadows", false);
+    call(lamp, "SetIntensityUnits", 2); // lumens
+    call(lamp, "SetAttenuationRadius", 27);
+    call(lamp, "SetSourceRadius", 4);
+    call(lamp, "SetSpecularScale", 0.1);
+    call(lamp, "K2_SetWorldLocation", p, false, {}, true);
+    return lamp;
+  }
+  return (i, cup, cue) => {
+    const pad = pads[i];
+    const style = cup && glow[cue];
+    // Custom depth draws through the card. Let the coaster and corners
+    // carry the highlight while the card crosses the glass.
+    const next = style && r.cast?.target !== i ? cup : null;
+    if (pad.cup !== next) safe(() => outline(pad, next));
+    pad.cup = next;
+    if (pad.style === style) return;
+    pad.style = style;
+    try {
+      if (style && pad.light === undefined) pad.light = create(i);
+      if (!valid(pad.light)) return;
+      if (style) {
+        call(pad.light, "SetLightColor", style[0], true);
+        call(pad.light, "SetIntensity", style[1]);
+      }
+      call(pad.light, "SetVisibility", !!style, false);
+    } catch (e) {
+      if (valid(pad.light)) safe(() => call(pad.light, "SetVisibility", false, false));
+      pad.light = null;
+      log("杯垫灯不可用，保留选中标记 " + e);
+    }
+  };
+}
+
 // Vanilla pickup equips a replicated ITM_BarGlass. In co-op a peer cannot
 // own a server item backed by a private recipe. Put the same filled mug on
 // the original FP socket, run the original montages and leave inventory alone.

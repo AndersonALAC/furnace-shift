@@ -1,6 +1,6 @@
 import { nextTheme, custom, revealDuration, lowerCupMs } from "./guest.js";
 import { HAND_LIMIT, CARDS, CARD_BEER, COIN_SPEED } from "./balance.js";
-import { step, targetable, open } from "./game.js";
+import { step, targetable, open, physical } from "./game.js";
 import { aimable, temp, cardLevel, unusable, describe, tax } from "./duel.js";
 import { bankOpen, tipAmount, walletDelta } from "./exchange.js";
 import { shuffleMs } from "./shuffle.js";
@@ -131,6 +131,27 @@ export function timer(s, m, now) {
     ] || ""
   );
 }
+// The outline and the click must agree. A face-down card must not advertise
+// a target, even indirectly through lighting, until the second click.
+function cardTarget(s, m) {
+  if (s.target >= 0) return s.target;
+  const card = s.hand[m.armed];
+  return card && !card.hidden && CARDS[card.id].aim ? m.armed : -1;
+}
+export function cupCue(s, m, i) {
+  if (m.menu || m.paused || m.alert || m.error || !physical(s, i)) return "off";
+  const here = m.focus === "cup:" + i;
+  if (s.phase === "mix") return here ? "preview" : "off";
+  if (s.phase !== "play") return "off";
+  const index = cardTarget(s, m);
+  if (index >= 0) return !aimable({ ...s, target: index }, i) ? "dim" : here ? "locked" : "target";
+  if (m.armed >= 0) return "dim";
+  if (here && targetable(s, i)) return "take";
+  if (m.focus?.startsWith("cup:") || (m.focus?.startsWith("card:") && !m.suppressedTip)) return "off";
+  return (s.final || s.taken.length || !s.hand.some((_, index) => !unusable(s, index))) && targetable(s, i)
+    ? "ready"
+    : "off";
+}
 // This fan has exactly one entry per owned card. Offers, buttons, opponent
 // rules and hypothetical draws all have their own place on the menu.
 export function cards(s, m) {
@@ -146,20 +167,18 @@ export function cards(s, m) {
     const rank = temp(c.id) ? c.rank : cardLevel(s, c.id);
     const why = unusable(s, index);
     const action = drop ? "discard:" + index : why ? "" : choosing ? "cancel" : "use:" + index;
-    const tail = tax(s) ? " · " + tax(s) + " 枚" : "";
     const caption = drop
-      ? (prepared ? "再点左键弃掉" : "左键准备弃牌") +
-        " · 获得 " +
-        3 * (s.rules.includes("double") ? 2 : s.rules.includes("triple") ? 3 : 1) +
-        " 枚"
-      : choosing
-        ? "左键选杯 · 再点此牌取消"
-        : (why && hidden ? "当前不能出牌" : why) ||
-          (prepared
-            ? !hidden && CARDS[c.id].aim
-              ? "左键选杯 · 或再点本牌指定目标"
-              : "再点左键打出"
-            : "左键准备 · 再点打出") + tail;
+      ? "弃牌收益 +" + 3 * (s.rules.includes("double") ? 2 : s.rules.includes("triple") ? 3 : 1) + " 枚"
+      : s.phase !== "play" || s.final || s.taken.length
+        ? ""
+        : why
+          ? hidden
+            ? "当前不能出牌"
+            : why
+          : tax(s)
+            ? "诡计税 " + tax(s) + " 枚"
+            : "";
+    const chosen = choosing || prepared;
     return {
       id: hidden ? "back" : c.id,
       beer: hidden ? null : CARD_BEER[c.id],
@@ -169,7 +188,10 @@ export function cards(s, m) {
       caption,
       action,
       index,
-      chosen: choosing || prepared,
+      chosen,
+      discard: drop,
+      aside:
+        !chosen && (m.armed >= 0 || s.target >= 0 || (s.phase === "play" && m.focus?.startsWith("cup:"))),
       role: "self",
       spent: !drop && s.phase === "play" && !!why && !temp(c.id),
       passive: temp(c.id),
@@ -215,11 +237,8 @@ export function clicks(s, m, focus, hand) {
   }
   if (kind === "cup") {
     if (s.target >= 0) return aimable(s, i) ? ["apply:" + i] : [];
-    const card = s.hand[m.armed];
-    // A face-down card must be confirmed on the card first. Offering a
-    // shortcut to a cup would reveal its target type before committing.
-    if (card && !card.hidden && CARDS[card.id].aim && aimable({ ...s, target: m.armed }, i))
-      return ["use:" + m.armed, "apply:" + i];
+    const target = cardTarget(s, m);
+    if (target >= 0 && aimable({ ...s, target }, i)) return ["use:" + target, "apply:" + i];
     return [];
   }
   if (m.armed >= 0) return ["disarm"];

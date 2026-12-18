@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { localCharacter, localDrinks, recovery } from "../js/rig.js";
+import { localCharacter, localDrinks, recovery, cupLights } from "../js/rig.js";
 
 function rig(role = 3, multi = false) {
   const pc = {},
@@ -92,6 +92,86 @@ function rig(role = 3, multi = false) {
   return { r, api, cues, pawn, state, actions, tracks, keys };
 }
 
+test("cup cues reuse the board light, restore each stencil and leave existing outlines alone", () => {
+  const { api, r } = rig();
+  const board = {},
+    lamps = [];
+  const update = cupLights(
+    { ...r, actor: board, pos: { X: 0, Y: 0, Z: 0 } },
+    {
+      ...api,
+      transform: (p) => p,
+      call(o, k, v) {
+        if (k === "GetComponentByClass") return o.mesh;
+        if (k === "AddComponentByClass") {
+          assert.equal(o, board);
+          const lamp = {};
+          lamps.push(lamp);
+          return lamp;
+        }
+        if (k === "SetRenderCustomDepth") o.bRenderCustomDepth = v;
+        else if (k === "SetCustomDepthStencilValue") o.CustomDepthStencilValue = v;
+        else o[k] = v;
+      },
+    },
+  );
+  const mug = (enabled, stencil) => ({
+    actor: { mesh: { bRenderCustomDepth: enabled, CustomDepthStencilValue: stencil } },
+  });
+  const a = mug(false, 19),
+    b = mug(false, 0),
+    other = mug(true, 7);
+  update(0, a, "take");
+  assert.deepEqual(a, mug(true, 1));
+  assert.equal(lamps.length, 1);
+  assert.equal(lamps[0].SetCastShadows, false);
+  const warm = lamps[0].SetLightColor;
+  update(0, a, "target");
+  const idle = lamps[0].SetIntensity;
+  assert.ok(lamps[0].SetLightColor.G > warm.G);
+  update(0, b, "locked");
+  assert.ok(lamps[0].SetIntensity > idle);
+  assert.deepEqual(a, mug(false, 19));
+  assert.deepEqual(b, mug(true, 1));
+  update(0, other, "locked");
+  assert.deepEqual(b, mug(false, 0));
+  update(0, null, "off");
+  assert.deepEqual(other, mug(true, 7));
+  assert.equal(lamps[0].SetVisibility, false);
+  assert.equal(lamps.length, 1);
+});
+test("missing coaster lights do not block outlines or repeatedly request a failed component", () => {
+  const { api, r } = rig();
+  let attempts = 0;
+  const mesh = { bRenderCustomDepth: false, CustomDepthStencilValue: 0 };
+  const cup = { actor: {} };
+  const update = cupLights(
+    { ...r, actor: {}, pos: { X: 0, Y: 0, Z: 0 } },
+    {
+      ...api,
+      transform: (p) => p,
+      call(o, k, v) {
+        if (k === "GetComponentByClass") return mesh;
+        if (k === "AddComponentByClass") {
+          attempts++;
+          throw Error("Unavailable");
+        }
+        if (k === "SetRenderCustomDepth") mesh.bRenderCustomDepth = v;
+        if (k === "SetCustomDepthStencilValue") mesh.CustomDepthStencilValue = v;
+      },
+    },
+  );
+  update(0, cup, "take");
+  assert.equal(mesh.bRenderCustomDepth, true);
+  update(0, cup, "dim");
+  assert.equal(mesh.bRenderCustomDepth, false);
+  update(0, cup, "target");
+  mesh.CustomDepthStencilValue = 8;
+  update(0, null, "off");
+  assert.equal(mesh.CustomDepthStencilValue, 8);
+  assert.equal(mesh.bRenderCustomDepth, true);
+  assert.equal(attempts, 1);
+});
 test("only the local authority and local autonomous proxy can open a game", () => {
   for (const role of [0, 1, 2, 3]) {
     const { pawn, api } = rig(role);

@@ -1,7 +1,7 @@
 // World-space UI and real FSD use components. The game owns input, pickup and drinking.
 import * as R from "../../UE4SSL.JavaScript.Framework/js/main.js";
 import { lowerCupMs } from "./guest.js";
-import { localCharacter, recovery, localDrinks } from "./rig.js";
+import { localCharacter, recovery, localDrinks, cupLights } from "./rig.js";
 import { barHud } from "./hud.js";
 import { makeStage } from "./stage.js";
 import { initial, names, physical, shell } from "./game.js";
@@ -21,6 +21,8 @@ import {
   handPoses,
   componentPose,
   animateFan,
+  castPose,
+  castMs,
   tipPose,
   cupTipPose,
 } from "./controls.js";
@@ -29,6 +31,7 @@ import {
   panel,
   active,
   cards,
+  cupCue,
   transition,
   intent,
   clicks,
@@ -37,7 +40,7 @@ import {
   resume,
   coinFace,
 } from "./session.js";
-import { display, tag, face, tip } from "./screen.js";
+import { display, marker, face, tip } from "./screen.js";
 const safe = (f, d = null) => {
   try {
     return f() ?? d;
@@ -165,7 +168,13 @@ const zero = { Top: 0, Left: 0, Bottom: 0, Right: 0 };
 // apply deltas on the current tick, without invalidating every mounted mod.
 const sameColor = (a, b) => a === b || (a && b && a.R === b.R && a.G === b.G && a.B === b.B && a.A === b.A);
 const rowType = (row) =>
-  row.accept || row.art || row.beer || row.mark ? "Image" : row.text != null ? "Label" : "Fill";
+  row.accept || row.art || row.beer || row.mark
+    ? "Image"
+    : row.text != null
+      ? "Label"
+      : row.overlay
+        ? "Rim"
+        : "Fill";
 function rowTexture(row) {
   if (row.art) {
     const privateArt = room.stage.cardArt(row.art);
@@ -192,104 +201,112 @@ function rowTexture(row) {
     asset("/Game/FurnaceShift/T_Ink_" + row.mark, "Texture2D")
   );
 }
+// Reactor's generic property adapters call native methods from the JS loop.
+// Route every live Slate write through the same game-thread dispatcher as
+// SetWidget and SetBrushFromTexture, including changes to the canvas slot.
 function paintRow(cell, row) {
-  const old = cell.last;
-  const props = {};
-  if (cell.newSlot || !old || row.x !== old.x || row.y !== old.y || row.w !== old.w || row.h !== old.h) {
-    props.slot = {
-      anchors: { Minimum: anchor, Maximum: anchor },
-      position: { X: row.x, Y: row.y },
-      size: { X: row.w, Y: row.h },
-      alignment: anchor,
-    };
-  }
-  if (cell.type === "Image") {
-    if (!sameColor(row.tint, old?.tint)) props.tint = row.tint;
-  } else {
-    if (!old) props.padding = zero;
-    if (!sameColor(row.paper, old?.paper)) props.brushColor = row.paper;
-  }
-  if (Object.keys(props).length) R.applyPropsPartial(cell.widget, cell.type, props, cell.slot, "CanvasPanel");
-  if (cell.text) {
-    const label = {};
-    if (!old) {
-      label.justify = 1;
-      label.slot = { hAlign: 2, vAlign: 2 };
+  const { widget, slot, text, last: old } = cell;
+  if (!old) {
+    call(slot, "SetAnchors", { Minimum: anchor, Maximum: anchor });
+    call(slot, "SetAlignment", anchor);
+    if (cell.type === "Border") call(widget, "SetPadding", zero);
+    if (text) {
+      call(widget, "SetHorizontalAlignment", 2);
+      call(widget, "SetVerticalAlignment", 2);
+      call(text, "SetJustification", 1);
     }
-    if (row.text !== old?.text) label.text = row.text;
-    if (row.size !== old?.size) label.fontSize = row.size;
-    if (!sameColor(row.fg, old?.fg)) label.color = row.fg;
-    if (Object.keys(label).length)
-      R.applyPropsPartial(cell.text, "TextBlock", label, cell.textSlot, "Border");
   }
-  if (cell.type === "Image" && row.key !== old?.key) {
-    if (row.accept) row.accept(cell.widget);
-    else call(cell.widget, "SetBrushFromTexture", rowTexture(row), false);
+  if (!old || row.x !== old.x || row.y !== old.y) call(slot, "SetPosition", { X: row.x, Y: row.y });
+  if (!old || row.w !== old.w || row.h !== old.h) call(slot, "SetSize", { X: row.w, Y: row.h });
+  if (cell.type === "Image") {
+    if (!sameColor(row.tint, old?.tint)) call(widget, "SetColorAndOpacity", row.tint);
+    if (row.key !== old?.key) {
+      if (row.accept) row.accept(widget);
+      else call(widget, "SetBrushFromTexture", rowTexture(row), false);
+    }
+  } else if (!sameColor(row.paper, old?.paper)) call(widget, "SetBrushColor", row.paper);
+  if ((row.angle || 0) !== (old?.angle || 0)) call(widget, "SetRenderTransformAngle", row.angle || 0);
+  if (text) {
+    if (row.text !== old?.text) call(text, "SetText", row.text);
+    if (row.size !== old?.size) call(text, "SetFont", { ...prop(text, "Font"), Size: row.size });
+    if (!sameColor(row.fg, old?.fg)) call(text, "SetColorAndOpacity", { SpecifiedColor: row.fg });
   }
-  cell.newSlot = false;
   cell.last = row;
 }
-function screen(part, render, reuse = false) {
+// Never detach or insert a slot on a live world canvas. The game can dispatch
+// a JS update while Slate is walking that very panel. Reserve the largest
+// layout of each surface before SetWidget, in back-to-front paint order.
+const panels = {
+  // Two headings, two separators, four score digits and three limit digits per side.
+  score: { Fill: 12, Image: 18, Label: 1 },
+  tag: { Fill: 1, Image: 6, Rim: 16 },
+  card: { Fill: 3, Image: 3, Label: 1, Rim: 12 },
+  tip: { Fill: 3, Image: 1, Label: 3 },
+  guest: { Image: 3 },
+  // The account page has eight buttons, a header, a summary and a footer.
+  menu: { Fill: 19, Label: 20 },
+};
+function screen(part, render, surface) {
   const w = NewUObject(find("/Script/UMG.UserWidget"), FindFirstOf("GameInstance"));
   w.AddToRoot();
   let host;
-  const cells = [];
-  // The menu alternates between a full list and a compact status strip.
-  // Reuse its native widgets, while keeping the draw order of each page.
-  const spare = reuse ? { Fill: [], Label: [], Image: [] } : null;
+  const pools = {};
   const release = (widget) => {
     if (valid(widget)) safe(() => widget.RemoveFromRoot());
   };
-  // Canvas children draw in insertion order. Replace only the suffix when
-  // the kinds change, for example a second digit appearing in a score.
-  const trim = (length, unloading = false, retire = false) => {
-    while (cells.length > length) {
-      const c = cells.pop();
-      if (!unloading && valid(c.widget)) safe(() => R.removeChild(host, c.widget));
-      if (spare && !retire) spare[c.kind].push(c);
-      else {
-        release(c.text);
-        release(c.widget);
-      }
-    }
-  };
   const remove = (unloading = false) => {
     if (!unloading && valid(part)) safe(() => call(part, "SetWidget", null));
-    trim(0, unloading, true);
-    if (spare)
-      for (const pool of Object.values(spare))
-        for (const c of pool.splice(0)) {
-          release(c.text);
-          release(c.widget);
-        }
+    for (const pool of Object.values(pools))
+      for (const cell of pool.cells) {
+        release(cell.text);
+        release(cell.widget);
+      }
     release(host);
     release(w);
   };
   const update = () => {
     const rows = render();
-    if (!rows?.length) return; // hidden components can reuse the existing controls
-    for (let i = 0; i < rows.length; i++) {
-      const row = rows[i],
-        kind = rowType(row);
-      if (cells[i]?.kind !== kind) {
-        trim(i);
-        const type = kind === "Image" ? "Image" : "Border";
-        const c = spare?.[kind].pop() || { kind, type, widget: R.createWidget(w, type) };
-        cells.push(c);
-        c.slot = R.addChildToPanel(host, c.widget, "CanvasPanel");
-        c.newSlot = true;
-        if (kind === "Label" && !c.text) {
-          c.text = R.createWidget(w, "TextBlock");
-          c.textSlot = R.addChildToPanel(c.widget, c.text, "Border");
-        }
-      }
-      paintRow(cells[i], row);
+    if (!rows?.length) return; // hidden surfaces retain their last controls
+    for (const pool of Object.values(pools)) pool.next = 0;
+    for (const row of rows) {
+      const kind = rowType(row);
+      const pool = pools[kind];
+      const cell = pool?.cells[pool.next++];
+      if (!cell) throw Error("界面容量不足 " + surface + "/" + kind);
+      if (!valid(cell.slot)) throw Error("界面槽位已失效 " + surface);
+      // The portrait chooses its own visibility when it accepts a layer.
+      if (!cell.on && row.accept) call(cell.widget, "SetVisibility", 0);
+      paintRow(cell, row);
+      if (!cell.on && !row.accept) call(cell.widget, "SetVisibility", 0);
+      cell.on = true;
     }
-    trim(rows.length);
+    for (const pool of Object.values(pools)) {
+      for (let i = pool.next; i < pool.shown; i++) {
+        const cell = pool.cells[i];
+        call(cell.widget, "SetVisibility", 2);
+        cell.on = false;
+      }
+      pool.shown = pool.next;
+    }
   };
   try {
     host = R.createWidget(w, "CanvasPanel");
     __umgSetUserWidgetRoot(w, host);
+    for (const [kind, count] of Object.entries(panels[surface])) {
+      const pool = (pools[kind] = { cells: [], shown: 0 });
+      const type = kind === "Image" ? "Image" : "Border";
+      for (let i = 0; i < count; i++) {
+        const cell = { type, widget: R.createWidget(w, type) };
+        pool.cells.push(cell);
+        cell.slot = call(host, "AddChildToCanvas", cell.widget);
+        if (!valid(cell.slot)) throw Error("无法创建界面槽位 " + surface);
+        if (kind === "Label") {
+          cell.text = R.createWidget(w, "TextBlock");
+          call(cell.widget, "AddChild", cell.text);
+        }
+        call(cell.widget, "SetVisibility", 2);
+      }
+    }
     update();
     call(part, "SetWidget", w);
     return { remove, update };
@@ -339,8 +356,10 @@ function setup(lib, pc, bar, pawn, viewport) {
     meta: panel(),
     ui: [],
     tags: [],
+    cues: [],
     plates: [],
     faces: [],
+    cardSlots: Array.from({ length: cardCount }, (_, i) => i),
     lifts: [],
     poses: [],
     transforms: [],
@@ -404,26 +423,37 @@ function setup(lib, pc, bar, pawn, viewport) {
   const guest = get("Guest");
   r.stage = makeStage(r, guest, { call, find, asset, prop, valid, log });
   r.drinks = localDrinks(r, { call, valid, prop, safe, find, asset, log });
+  r.cupLights = cupLights(r, { call, valid, prop, safe, find, log, transform });
   r.recovery = recovery(r, { call, valid, prop, name, safe, log, find });
   r.hud = barHud(r, { call, valid, prop, name, safe, log, rowTexture });
   r.tip = get("Tip");
   r.menuPanel = get("DuelMenu");
-  r.ui.push(screen(get("Score"), () => display(game, r.meta)));
+  r.ui.push(screen(get("Score"), () => display(game, r.meta), "score"));
   for (let i = 0; i < 3; i++) {
-    r.ui.push(screen(r.tags[i], () => r.shown["tag" + i] && tag(game, i, r.meta)));
+    r.ui.push(screen(r.tags[i], () => r.shown["tag" + i] && marker(game, i, r.meta, r.cues[i]), "tag"));
   }
   for (let i = 0; i < cardCount; i++) {
     r.plates.push(get("Card" + i));
     r.faces.push(get("CardFace" + i));
     r.ui.push(
-      screen(r.faces[i], () =>
-        face(r.hand[i], r.meta.focus === "card:" + i, r.stage.portrait(r.hand[i]?.beer)),
+      screen(
+        r.faces[i],
+        () => {
+          const index = r.cardSlots.indexOf(i);
+          const card = faceAt(r, index);
+          return face(
+            card,
+            r.meta.focus === "card:" + index && r.meta.suppressedTip !== r.meta.focus,
+            r.stage.portrait(card?.beer),
+          );
+        },
+        "card",
       ),
     );
   }
-  r.ui.push(screen(r.tip, () => r.tipRows));
-  r.ui.push(screen(guest, () => r.stage.rows));
-  r.ui.push(screen(r.menuPanel, () => r.layout.rows, true));
+  r.ui.push(screen(r.tip, () => r.tipRows, "tip"));
+  r.ui.push(screen(guest, () => r.stage.rows, "guest"));
+  r.ui.push(screen(r.menuPanel, () => r.layout.rows, "menu"));
   log("记分板就绪 " + JSON.stringify(pos));
 }
 function show(r, k, part, on) {
@@ -500,9 +530,14 @@ function setPose(r, index, component, pose, isTip = false) {
   }
   r.transforms[index] = pose;
 }
+// The last logical position holds the card in flight. It keeps its own
+// mesh and painted face. Only the remaining hand participates in input.
+function faceAt(r, i) {
+  return r.hand[i] || (i === cardCount - 1 ? r.cast?.card : null);
+}
 function presentHand(r, eye, look, now) {
   const m = r.meta;
-  if (!r.hand.length && !r.tipRows.length && !r.layout.rows.length) {
+  if (!r.hand.length && !r.cast && !r.tipRows.length && !r.layout.rows.length) {
     r.poses = [];
     r.lifts = [];
     r.lastMotion = now;
@@ -515,7 +550,15 @@ function presentHand(r, eye, look, now) {
   r.lastMotion = now;
   const amounts = animateFan(r.lifts, m.menu || m.suppressedTip === m.focus ? "" : m.focus, dt);
   r.poses = handPoses(plane, r.hand, amounts);
-  for (const pose of r.poses) if (pose) setPose(r, pose.i, r.plates[pose.i], pose);
+  for (const pose of r.poses) {
+    if (!pose) continue;
+    const slot = r.cardSlots[pose.i];
+    setPose(r, slot, r.plates[slot], pose);
+  }
+  if (r.cast) {
+    const slot = r.cardSlots[cardCount - 1];
+    setPose(r, slot, r.plates[slot], castPose(plane, r.cast, now));
+  }
   if (r.tipRows.length) {
     const index = m.focus.startsWith("card:") ? Number(m.focus.slice(5)) : -1;
     setPose(
@@ -534,19 +577,28 @@ function presentHand(r, eye, look, now) {
 function refresh(r) {
   r.hand = cards(game, r.meta);
   const tags = active(game, r.meta) && ["mix", "play", "coin", "second", "held"].includes(game.phase);
-  for (let i = 0; i < 3; i++)
+  for (let i = 0; i < 3; i++) {
+    const cue = tags && r.near ? cupCue(game, r.meta, i) : "off";
+    // Keep the card's color until it lands. The action itself has already
+    // committed, so another input can interrupt the animation immediately.
+    r.cues[i] = r.cast?.target === i && cue === "take" ? "locked" : cue;
+    r.cupLights(i, r.cups[i], r.cues[i]);
     show(
       r,
       "tag" + i,
       r.tags[i],
       tags && game.broken !== i && game.selected !== i && !game.taken.includes(i),
     );
+  }
   for (let i = 0; i < cardCount; i++) {
-    show(r, "mesh" + i, r.plates[i], !!r.hand[i]);
-    show(r, "card" + i, r.faces[i], !!r.hand[i]);
+    const slot = r.cardSlots[i];
+    const visible = !!faceAt(r, i);
+    show(r, "mesh" + slot, r.plates[slot], visible);
+    show(r, "card" + slot, r.faces[slot], visible);
   }
   r.layout = menu(game, r.meta, Date.now());
-  r.tipRows = tip(game, r.meta, r.hand, Date.now());
+  const landing = r.cast?.target >= 0 && r.meta.focus === "cup:" + r.cast.target;
+  r.tipRows = landing ? [] : tip(game, r.meta, r.hand, Date.now());
   for (const ui of r.ui) ui.update();
   show(r, "tip", r.tip, r.tipRows.length > 0);
   show(r, "duel-menu", r.menuPanel, r.layout.rows.length > 0);
@@ -601,6 +653,7 @@ function focus(r, want) {
 }
 function discard(r, i) {
   const cup = r.cups[i];
+  r.cupLights?.(i, null, "off");
   r.cups[i] = null;
   if (r.bound?.pick === i) clearFocus(r);
   if (cup && valid(cup.actor)) safe(() => call(cup.actor, "K2_DestroyActor"));
@@ -793,6 +846,20 @@ function move(r, id, now) {
   )
     return false;
   const cardPlayed = draft.played > game.played;
+  r.cast = null;
+  if (cardPlayed && draft.hand.length < cardCount && !ui.menu) {
+    const applied = id.startsWith("apply:");
+    const index = applied ? game.target : Number(id.slice(4));
+    const from = r.poses[index],
+      card = r.hand[index];
+    if (from && card && index >= 0) {
+      // Reusing a hidden plate can flash its old render target for two frames.
+      // Follow the same removal order as the ledger without changing any parent.
+      const [slot] = r.cardSlots.splice(index, 1);
+      r.cardSlots.push(slot);
+      r.cast = { at: now, from, card, target: applied ? Number(id.slice(6)) : -1 };
+    }
+  }
   game = draft;
   Object.assign(m, ui);
   m.suppressedTip = cardPlayed && m.focus.startsWith("card:") ? m.focus : "";
@@ -804,6 +871,7 @@ function move(r, id, now) {
   if (prior === "draw" && game.phase !== "draw") r.hud.reset();
   if (game.phase === "held") {
     // Now owned by the native item or by our private first-person grip.
+    r.cupLights(game.selected, null, "off");
     r.cups[game.selected] = null;
     r.missingAt = 0;
   }
@@ -845,6 +913,7 @@ function move(r, id, now) {
 }
 function suspend(r, now) {
   r.atTable = false;
+  r.cast = null;
   r.hud?.reset();
   r.stage?.interrupt(true);
   r.meta.noticeUntil = 0;
@@ -1078,6 +1147,10 @@ function update() {
   }
   r.hud.update(now);
   r.stage?.update(game, eye, now);
+  if (r.cast && (now - r.cast.at >= castMs || menu || !r.near || !r.atTable)) {
+    r.cast = null;
+    r.dirty = true;
+  }
   if (r.dirty) refresh(r);
   presentHand(r, eye, look, now);
 }

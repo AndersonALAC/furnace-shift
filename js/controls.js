@@ -11,6 +11,7 @@ export const cardCount = 6,
 export const tipWidth = 36,
   tipHeight = 12.6;
 export const liftMs = 160;
+export const castMs = 340;
 const rad = Math.PI / 180;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const plus = (a, b, d) => [a[0] + b[0] * d, a[1] + b[1] * d, a[2] + b[2] * d];
@@ -82,7 +83,9 @@ export function handPoses(plane, hand, lifts = []) {
     if (!card) return null;
     const j = index++,
       offset = j - (count - 1) / 2;
-    const amount = clamp(lifts[i] || 0, 0, 1);
+    // An armed card stays out of the fan while the player aims at a mug.
+    // Use this pose for hit testing too, even after leaving the card.
+    const amount = (card.chosen ? 0.8 : 0) + clamp(lifts[i] || 0, 0, 1) * (card.chosen ? 0.2 : 1);
     const roll = -offset * 7.8 * (1 - amount * 0.86);
     const a = roll * rad,
       c = Math.cos(a),
@@ -94,7 +97,7 @@ export function handPoses(plane, hand, lifts = []) {
       y = 1.35 - 0.78 * offset ** 2 + (owned ? 1.65 : 0) + amount * 6;
     const z = j * 0.44 + amount * 4.4;
     const center = plane.point(x, y, z);
-    const scale = plane.scale * (1 + amount * 0.13);
+    const scale = plane.scale * (1 + amount * 0.13 + (card.chosen ? 0.045 : 0));
     return {
       i,
       halfSpan: (count - 1) * spacing * 0.5,
@@ -111,6 +114,25 @@ export function handPoses(plane, hand, lifts = []) {
       z,
     };
   });
+}
+// The spent card has already left the hand and has no hit area. Move its
+// visual from the actual lifted pose into the selected glass. Untargeted
+// effects turn up over the middle of the table instead.
+export function castPose(plane, cast, now) {
+  const t = clamp((now - cast.at) / castMs, 0, 1);
+  const u = t * t * (3 - 2 * t),
+    arc = 4 * t * (1 - t);
+  const { from, target } = cast;
+  const start = plane.point(from.x, from.y, from.z);
+  const end = target >= 0 ? [padCenters[target], 0, 15] : plane.point(0, 26, -14);
+  const center = start.map((v, k) => v + (end[k] - v) * u + plane.up[k] * (7 * plane.scale * arc));
+  return {
+    center,
+    yaw: plane.yaw,
+    pitch: plane.pitch - 17 * u,
+    roll: from.roll * (1 - u) + (from.x > 0 ? -14 : 14) * arc,
+    scale: from.scale * (1 - 0.96 * t ** 1.8),
+  };
 }
 // A short ease-out on both arrival and exit. The active card clears the stack
 // early and moves back down before the next target settles.
@@ -267,6 +289,13 @@ export function sight(bar, eye, look, visible = [], poses, previous = "", layout
   if (poses && previous.startsWith("card:")) {
     const i = Number(previous.slice(5));
     if (visible[i] && poses[i]) {
+      // Arming moves even the rest pose. Keep the first click valid at
+      // the lower edge until the reticle leaves or hits another card.
+      if (visible[i].chosen && !focus.startsWith("card:")) {
+        const original = visible.slice();
+        original[i] = { ...visible[i], chosen: false };
+        test(handPoses(plane, original)[i]);
+      }
       const held = poses[i];
       if (!focus.startsWith("card:") || focus === previous) test(held);
       else {

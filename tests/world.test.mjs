@@ -35,21 +35,8 @@ test("native order ownership, held cups, card targeting, interruptions and map t
    if(type==="CanvasPanel")globalThis.activeMounts.add(widget);
    return widget;
  }
- export function addChildToPanel(parent,child,type){
-   if(!parent.IsValid() || parent.type!==type)throw Error("invalid panel");
-   parent.children.push(child);
-   return {};
- }
- export function removeChild(parent,child){
-   const at=parent.children.indexOf(child);
-   if(at===-1)throw Error("invalid child");
-   parent.children.splice(at,1);
- }
- export function applyPropsPartial(w,type,props,slot){
-   if(!w.IsValid() || w.type!==type)throw Error("invalid widget");
-   globalThis.tableWrites++;
-   if(props.slot) Object.assign(slot,props.slot);
-   Object.assign(w.props,props);
+ export function applyPropsPartial(){
+   throw Error("live Slate changes must use the game-thread dispatcher");
  }`,
   );
 
@@ -178,11 +165,38 @@ test("native order ownership, held cups, card targeting, interruptions and map t
           roots.delete(this);
         },
       }),
-    __umgSetUserWidgetRoot: () => {},
+    __umgSetUserWidgetRoot: (w, host) => {
+      w.host = host;
+    },
     __umgDispatchSync(o, fn, ...args) {
       if (unloading) illegal.push("dispatch during map unload: " + fn);
       if (!o?.IsValid()) throw Error("Invalid receiver for " + fn);
       switch (fn) {
+        case "RemoveFromParent":
+          throw Error("removed a live slot");
+        case "AddChildToCanvas":
+        case "AddChild": {
+          const [child] = args;
+          assert.equal(o.type, fn === "AddChildToCanvas" ? "CanvasPanel" : "Border");
+          assert.ok(!o.mounted, "cannot change a live canvas");
+          o.children.push(child);
+          return { props: {}, IsValid: () => o.IsValid() && child.IsValid() && o.children.includes(child) };
+        }
+        case "SetAnchors":
+        case "SetAlignment":
+        case "SetPosition":
+        case "SetSize":
+        case "SetHorizontalAlignment":
+        case "SetVerticalAlignment":
+        case "SetJustification":
+        case "SetPadding":
+        case "SetBrushColor":
+        case "SetColorAndOpacity":
+        case "SetFont":
+        case "SetText":
+          globalThis.tableWrites++;
+          o.props[fn === "SetText" ? "text" : fn] = args[0];
+          return;
         case "GetAsset": {
           const { PackageName, ObjectPath, PackagePath, AssetName, AssetClass } = args[0];
           if (
@@ -307,6 +321,7 @@ test("native order ownership, held cups, card targeting, interruptions and map t
           if (!Object.values(BEERS).some((b) => klass.includes(b.glass))) illegal.push(klass);
           const cup = obj("mug" + ++seq, { x: args[2].Translation.X, klass, bReplicates: true });
           cup.use = obj("mugUse", { Usable: true, cup });
+          cup.mesh = obj("SkeletalMesh", { bRenderCustomDepth: false, CustomDepthStencilValue: 0 });
           glasses.add(cup);
           return cup;
         }
@@ -314,7 +329,29 @@ test("native order ownership, held cups, card targeting, interruptions and map t
           if (args[0] !== board && args[0].bReplicates !== false) illegal.push("replicated guest mug");
           return args[0];
         case "AddComponentByClass":
+          if (args[0].GetName().endsWith("PointLightComponent")) {
+            const light = obj("PadLight");
+            (o.lights ??= []).push(light);
+            return light;
+          }
           return (action = obj("InstantUsable"));
+        case "SetIntensityUnits":
+        case "SetSourceRadius":
+        case "SetSpecularScale":
+        case "SetAttenuationRadius":
+        case "SetCastShadows":
+        case "SetIntensity":
+        case "SetLightColor":
+        case "K2_SetWorldLocation":
+        case "SetRenderTransformAngle":
+          o[fn] = args[0];
+          return;
+        case "SetRenderCustomDepth":
+          o.bRenderCustomDepth = args[0];
+          return;
+        case "SetCustomDepthStencilValue":
+          o.CustomDepthStencilValue = args[0];
+          return;
         case "InitShiftRecipe": {
           if (
             !o.GlassClass.GetName().includes("BP_BarGlass") ||
@@ -326,12 +363,14 @@ test("native order ownership, held cups, card targeting, interruptions and map t
           return;
         }
         case "SetWidget":
+          if (args[0]?.host) args[0].host.mounted = true;
           o.widget = args[0];
           return;
         case "SetVisibility":
           o.visible = args[0];
           return;
         case "GetComponentByClass":
+          if (args[0].GetName().endsWith("SkeletalMeshComponent")) return o.mesh;
           return o.use;
         case "OnRep_DrinkableData":
           return;
@@ -416,7 +455,7 @@ test("native order ownership, held cups, card targeting, interruptions and map t
   const boardAim = () => point(...boardCenter),
     middle = () => point(-25, 0, 14),
     gap = () => point(0, 0, 17);
-  const canvas = (index) => [...activeMounts][index].children;
+  const canvas = (index) => [...activeMounts][index].children.filter((c) => c.visible !== 2);
   const text = (index = 0) =>
     canvas(index)
       .map((row) => row.children[0]?.props.text || "")
@@ -700,27 +739,48 @@ test("native order ownership, held cups, card targeting, interruptions and map t
   assert.ok(!armed);
   click();
   assert.equal(latest().target, -1, "holding fire never confirms the first click");
-  assert.match(text(10), /左键选杯/);
+  assert.doesNotMatch(text(10), /左键|请选杯/);
+  assert.ok(raw.every((mug) => mug.mesh.bRenderCustomDepth));
+  assert.equal(board.lights.filter((lamp) => lamp.visible).length, 3);
   click();
   assert.equal(latest().target, 0);
   mug();
   assert.equal(glasses.size, 3);
+  assert.equal(board.lights.length, 3);
+  const activeLight = board.lights.find((lamp) => lamp.K2_SetWorldLocation.X === padCenters[j]);
+  assert.ok(
+    board.lights.every((lamp) => lamp === activeLight || lamp.SetIntensity < activeLight.SetIntensity),
+  );
   assert.equal(latest().played, 0);
   assert.ok(!armed);
   click();
+  assert.ok(board.Card0.visible && board.CardFace0.visible, "the spent card flies on its own painted mesh");
+  assert.ok(!board.Card5.visible && !board.Card4.visible, "no cold render target replaces the played card");
   mug();
   assert.equal(latest().played, 1);
   assert.equal(latest().hand.length, original.hand.length - 1);
   assert.equal(latest().cups.filter((c) => c.known).length, 1);
+  assert.ok(!board.Tip.visible, "a stale card tooltip must not cover the flight");
+  assert.ok(
+    [...glasses].every((g) => !g.mesh.bRenderCustomDepth),
+    "no stencil through the moving card",
+  );
+  tick(400);
+  assert.ok(board.Tip.visible);
+  assert.equal([...glasses].filter((g) => g.mesh.bRenderCustomDepth).length, 1);
   assert.ok(text(10).includes(drink.name));
   if (drink.card) assert.ok(text(10).includes(CARDS[drink.card].name));
   for (const [k, g] of raw.entries()) assert.equal(glasses.has(g), k !== j);
   assert.ok([...glasses].some((g) => g.klass.includes(drink.glass)));
+  assert.ok(!board.Card0.visible && !board.CardFace0.visible, "the flight ends without another input");
+  assert.ok(board.Card1.visible && board.Card2.visible, "the remaining cards keep their original faces");
+  assert.equal(board.lights.filter((lamp) => lamp.visible).length, 1);
   const foreign = obj("original beer", { DrinkableData: obj("other data") });
   held = foreign;
   tick();
   pauseCheck();
   assert.strictEqual(held, foreign);
+  assert.ok(board.lights.every((lamp) => !lamp.visible));
   assert.equal(drops, 2);
   held = null;
   tick();

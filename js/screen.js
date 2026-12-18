@@ -1,8 +1,9 @@
 import { custom, house } from "./guest.js";
 import { BEERS, CARDS, TIERS, rankName } from "./balance.js";
-import { label, current, visible, names, signed, tableCup } from "./game.js";
+import { label, current, visible, signed, tableCup } from "./game.js";
 import { bankOpen, tipAmount, walletDelta } from "./exchange.js";
-import { factor, aimable } from "./duel.js";
+import { factor } from "./duel.js";
+import { cupCue } from "./session.js";
 // All coordinates refer to the physical render targets, never viewport pixels.
 const rgba = (R, G, B, A = 1) => ({ R, G, B, A });
 const ink = rgba(0.004, 0.0018, 0.0045),
@@ -13,6 +14,9 @@ const ivory = rgba(1, 0.916, 0.816),
   gold = rgba(0.87, 0.484, 0.25);
 const pink = rgba(1, 0.125, 0.358),
   mint = rgba(0.075, 0.91, 0.618),
+  aqua = rgba(0.15, 1, 0.91),
+  ice = rgba(0.68, 1, 0.96),
+  honey = rgba(1, 0.73, 0.29),
   muted = rgba(0.45, 0.304, 0.311);
 
 const line = (key, x, y, w, h, text, size, fg = ivory, paper = clear) => ({
@@ -67,14 +71,12 @@ export function display(s, m) {
     out.push(
       fill(id + "-glass", gx - 3, top - 3, 47, h + 6, rgba(0.15, 0.068, 0.075)),
       fill(id + "-track", gx, top, 41, h, rgba(tone.R * 0.09, tone.G * 0.09, tone.B * 0.09)),
+      // An empty meter is zero pixels tall. The first point grows it
+      // in place without moving the glint or the other player's track.
+      fill(id + "-meter", gx, top + h - level, 41, level, tone),
+      fill(id + "-liquid", gx, top + h - level, 41, Math.min(6, level), snow),
+      fill(id + "-glint", gx + 4, top + 1, 5, h - 2, rgba(1, 0.84, 0.85, 0.25)),
     );
-    if (level > 0) {
-      out.push(
-        fill(id + "-meter", gx, top + h - level, 41, level, tone),
-        fill(id + "-liquid", gx, top + h - level, 41, Math.min(6, level), snow),
-      );
-    }
-    out.push(fill(id + "-glint", gx + 4, top + 1, 5, h - 2, rgba(1, 0.84, 0.85, 0.25)));
   }
   column(
     "l",
@@ -113,10 +115,10 @@ const focus = [
   [293, 418],
   [282, 418],
 ];
-export function tag(s, i, m) {
+export function tag(s, i, m, cue = cupCue(s, m, i)) {
   if (!tableCup(s, i)) return [];
   const key = label(s, i);
-  const aim = m.focus === "cup:" + i && (s.phase === "mix" || aimable(s, i));
+  const aim = ["preview", "locked", "take"].includes(cue);
   const native = m.theme === custom && m.originalNumbers && key !== "?";
   const rows = [],
     halos = [];
@@ -129,8 +131,10 @@ export function tag(s, i, m) {
   // The focus texture has a roughly 43 px halo on each edge. It was
   // drawn for use behind the numeral, with the same central glyph.
   const halo = native && aim;
+  const pips = cue === "preview" || cue === "ready" || cue === "take";
   const size = Math.min(
     389 / (width + (halo ? 90 : 0)),
+    pips ? 260 / width : Infinity,
     native ? (aim ? 0.829 : 0.815) : (aim ? 299 : 266) / Math.max(...cells.map((c) => c.h)),
   );
   let x = (400 - width * size) / 2;
@@ -138,7 +142,16 @@ export function tag(s, i, m) {
     const y = (360 - h * size) / 2;
     // Dark pink disappears against the bartender's hair. Enlarge the
     // focused question mark but keep its face as bright as a known value.
-    const tint = key.startsWith("-") ? mint : aim ? rgba(1.14, 0.86, 0.96) : ivory;
+    const tint =
+      cue === "dim"
+        ? muted
+        : cue === "target"
+          ? ice
+          : key.startsWith("-")
+            ? mint
+            : aim
+              ? rgba(1.14, 0.96, 0.94)
+              : ivory;
     const source = native ? "digit-" + ch : null;
     if (halo && ch !== "-") {
       const [fw, fh] = focus[Number(ch)];
@@ -175,23 +188,62 @@ export function tag(s, i, m) {
   }
   return halos.concat(rows);
 }
+// Use the same four open corners on the committed card and eligible
+// targets. The flanking diamonds only belong to ordinary mug selection.
+function corners(out, width, height, inset, span, weight, tone) {
+  for (const x of [inset, width - inset - weight]) {
+    for (const y of [inset, height - inset - weight]) {
+      const k = "corner-" + out.length;
+      const a = x === inset ? x : x - span + weight;
+      const b = y === inset ? y : y - span + weight;
+      out.push(
+        { ...fill(k + "h", a, y, span, weight, tone), overlay: true },
+        { ...fill(k + "v", x, b, weight, span, tone), overlay: true },
+      );
+    }
+  }
+}
+export function marker(s, i, m, cue = cupCue(s, m, i)) {
+  const rows = tag(s, i, m, cue);
+  if (!rows.length) return rows;
+  const rim = [];
+  if (cue === "locked" || cue === "target") {
+    const aimed = cue === "locked";
+    corners(rim, 400, 360, aimed ? 26 : 10, aimed ? 99 : 74, aimed ? 29 : 22, aimed ? snow : aqua);
+  } else if (cue === "preview" || cue === "ready" || cue === "take") {
+    const size = cue === "ready" ? 26 : 44;
+    for (const x of [43, 357])
+      rim.push({
+        ...fill("pip" + x, x - size / 2, 180 - size / 2, size, size, honey),
+        angle: 45,
+        overlay: true,
+      });
+  }
+  // A dark keyline keeps the shape legible over bright signs and event lights.
+  for (const r of rim)
+    rows.push({ ...r, ...fill("ink-" + r.key, r.x - 7, r.y - 7, r.w + 14, r.h + 14, ink) });
+  return rows.concat(rim);
+}
 // A face is always a real owned card, including passive and hidden ones.
 export function face(card, aim, portrait = false) {
   if (!card) return [];
   const out = [];
-  const dim = card.spent && !aim;
+  const focus = aim && !card.spent && !card.passive;
+  const dim = (card.spent || card.aside) && !aim;
   const tone = card.chosen
-    ? gold
+    ? card.discard
+      ? pink
+      : aqua
     : card.fresh
-      ? mint
-      : aim
-        ? ivory
+      ? honey
+      : focus
+        ? snow
         : dim
           ? muted
           : card.passive
             ? pink
             : gold;
-  const tint = dim ? rgba(0.47, 0.33, 0.37) : aim ? rgba(1, 1, 1) : rgba(0.91, 0.85, 0.86);
+  const tint = dim ? rgba(0.35, 0.27, 0.32) : aim || card.chosen ? rgba(1, 1, 1) : rgba(0.91, 0.85, 0.86);
   if (portrait) {
     const art = card.id === "back" ? "back" : card.id + "-" + Math.max(1, card.rank);
     out.push({ key: "duel-" + art, art, beer: card.beer, x: 0, y: 0, w: 320, h: 566, tint });
@@ -218,13 +270,14 @@ export function face(card, aim, portrait = false) {
       out.push(line("name", 12, 370, 296, 74, card.title, 36, tone));
     }
   }
-  const edge = aim || card.fresh || card.chosen ? 7 : 3;
-  out.push(
-    fill("top-rim", 0, 0, 320, edge, tone),
-    fill("bottom-rim", 0, 566 - edge, 320, edge, tone),
-    fill("left-rim", 0, edge, edge, 566 - edge * 2, tone),
-    fill("right-rim", 320 - edge, edge, 566 - edge * 2, tone),
-  );
+  const edge = card.chosen ? 12 : focus || card.fresh ? 8 : 3;
+  const rim = (...args) => out.push({ ...fill(...args), overlay: true });
+  rim("top-rim", 0, 0, 320, edge, tone);
+  rim("bottom-rim", 0, 566 - edge, 320, edge, tone);
+  rim("left-rim", 0, edge, edge, 566 - edge * 2, tone);
+  rim("right-rim", 320 - edge, edge, 566 - edge * 2, tone);
+  if (card.chosen) corners(out, 320, 566, 21, 62, 10, snow);
+  else if (focus || card.fresh) corners(out, 320, 566, 0, 55, 17, card.discard ? pink : honey);
   return out;
 }
 function note(title, effect, caption, tone = gold) {
@@ -234,7 +287,16 @@ function note(title, effect, caption, tone = gold) {
     fill("accent", 0, 0, 8, 252, tone),
     line("name", 18, 4, 684, 78, title, 43, tone),
     print("rule", "Rule", 133, 72, 454, 19, rgba(0.51, 0.245, 0.246)),
-    line("effect", 17, 88, 686, 82, effect, Math.min(43, Math.floor(575 / Math.max(8, effect.length))), snow),
+    line(
+      "effect",
+      17,
+      caption ? 88 : 107,
+      686,
+      82,
+      effect,
+      Math.min(43, Math.floor(575 / Math.max(8, effect.length))),
+      snow,
+    ),
     line(
       "caption",
       14,
@@ -282,15 +344,10 @@ export function tip(s, m, hand, now = 0) {
       h.title + level,
       h.desc,
       h.caption,
-      h.chosen ? gold : h.spent ? muted : h.passive ? pink : mint,
+      h.chosen ? (h.discard ? pink : aqua) : h.spent ? muted : h.passive ? pink : honey,
     );
   }
   if (["play", "mix"].includes(s.phase) && kind === "cup" && tableCup(s, i) && !s.taken.includes(i)) {
-    const armed = s.hand[m.armed],
-      index = s.target >= 0 ? s.target : m.armed;
-    const aiming = s.target >= 0 || (armed && !armed.hidden && CARDS[armed.id].aim);
-    const card = aiming ? s.hand[index] : null;
-    const use = card ? "左键使用" + (card.hidden ? "这张牌" : CARDS[card.id].name) : "";
     if (visible(s, i)) {
       const cup = tableCup(s, i),
         beer = BEERS[cup.id],
@@ -298,19 +355,9 @@ export function tip(s, m, hand, now = 0) {
         actual = raw * factor(s);
       const name = beer.name + "  ·  " + actual + " 度";
       const effect = beer.card ? "下轮抽到「" + CARDS[beer.card].name + "」" : "喝下后随机抽一张基础牌";
-      const cap =
-        s.phase === "mix"
-          ? (factor(s) > 1 ? raw + " × " + factor(s) + " · " : "") + "决定后将三杯洗乱"
-          : aiming
-            ? aimable({ ...s, target: index }, i)
-              ? use
-              : "已查验 · 请选择其他杯"
-            : armed
-              ? "左键打出手牌或点击空白取消"
-              : "E 拿杯 · 左键饮用";
-      return note(name, effect, cap, beer.card ? gold : mint);
+      const cap = factor(s) > 1 ? raw + " × " + factor(s) : "";
+      return note(name, effect, cap, cupCue(s, m, i) === "locked" ? aqua : beer.card ? gold : mint);
     }
-    if (aiming) return note(names[i] + "杯  ·  ？", use, "左键点击空白处取消", pink);
   }
   if (s.phase === "play" && m.focus === "board") {
     const values = s.offer.map((k) => BEERS[k].name);
